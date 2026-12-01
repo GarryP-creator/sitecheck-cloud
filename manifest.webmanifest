@@ -1,6 +1,6 @@
 {
-  "name": "SiteCheck Cloud by WRM",
-  "short_name": "SC Cloud",
+  "name": "SiteCheck",
+  "short_name": "SiteCheck",
   "description": "Multi-user CDM 2015 site records, shared across the team.",
   "start_url": "./",
   "scope": "./",
