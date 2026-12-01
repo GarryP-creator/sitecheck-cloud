@@ -628,6 +628,20 @@ input.uidbox:focus{border-color:var(--hivis);outline:3px solid rgba(255,212,0,.3
 /* The client name IS the picker. A separate Change button made the name read
    as a label rather than a control, so people did not realise it could be
    switched. Stays plain text when there is only one client to look at. */
+/* the site allowance, and a row that carries its own action */
+.allow{background:var(--plate);border:1px solid var(--line);border-radius:4px;padding:13px;margin-bottom:10px}
+.allow .hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.allow .num{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.allow .track{height:9px;background:var(--concrete);border-radius:999px;overflow:hidden;display:flex;gap:2px}
+.allow .slot{flex:1;background:var(--go);border-radius:2px}
+.allow .slot.free{background:var(--line)}
+.allow .slot.full{background:var(--stop)}
+.allow small{display:block;margin-top:8px;color:var(--ink-soft);font-size:12.5px}
+.row .rowmain{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left;
+  font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.pill.duty{background:var(--duty);color:#fff}
+.pill.act{border:0;font-family:var(--mono);cursor:pointer;background:var(--ink);color:var(--hivis)}
+.pill.act:hover{background:#000}
 .scope .who{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;
   font:inherit;color:var(--ink);cursor:pointer;background:#fff;
   border:2px solid var(--ink);border-radius:3px;padding:7px 10px}
@@ -859,6 +873,9 @@ async function boot(){
   if (prof){
     state.profile = prof;
     state.hasPin = pinSupported() ? await CLOUD.hasDevicePin() : false;
+    // The allowances. Read-only, and a failure here must never stop the app
+    // starting — worst case the limit is not shown.
+    try { state.plans = await CLOUD.listPlans(); } catch(e){ state.plans = []; }
 
     /* A device with a PIN opens locked, every time. That is the whole point
        of it — an app that only locks sometimes is not locked. */
@@ -894,6 +911,7 @@ async function boot(){
    Push whatever is waiting, then pull everything back down. Signed records
    never change, so pulling can never overwrite good local work.         */
 async function syncNow(quiet){
+  try { state.plans = await CLOUD.listPlans(); } catch(e){}
   if (state.syncing || !state.profile) return;
   if (!navigator.onLine){ state.pendingCount = (await DB.pending()).length; paintSync(); return; }
   state.syncing = true; paintSync();
@@ -1809,6 +1827,73 @@ function setClientAt(i){
 }
 function setClient(name){ state.client = name || null; closeSheet(); state.view = 'projects'; render(); }
 
+
+/* ---- the site allowance -------------------------------------------------
+   A client pays for so many sites at a time. A finished site keeps all its
+   records and stays readable, it just stops counting — otherwise everyone
+   fills their allowance in the first few months and is stuck with jobs that
+   ended in the spring. WRM sets the limits; the table they live in has a read
+   policy and nothing else, so nobody can raise their own. */
+const QUIET_DAYS = 30;
+const liveSites = list => (list || []).filter(p => p.active !== false);
+const doneSites = list => (list || []).filter(p => p.active === false);
+
+// A superuser looking at every client has no single allowance to show.
+function allowanceFor(client){
+  const named = client || (clientList().length === 1 ? clientList()[0][0] : null);
+  if (!named) return null;
+  const plan = (state.plans || []).find(x => (x.client || '').trim() === named);
+  const mine = (state.projects || []).filter(p => clientOf(p) === named);
+  const used = liveSites(mine).length;
+  const limit = plan ? Number(plan.site_limit) : null;
+  return { client: named, used, limit, plan, done: doneSites(mine).length,
+           full: limit != null && used >= limit };
+}
+
+// Sites nobody has recorded anything against for a month. Never closed
+// automatically — a site between phases must not lock people out of the gate
+// — but worth asking about, because nobody remembers to tidy up.
+function quietSites(client){
+  const cutoff = Date.now() - QUIET_DAYS * 86400000;
+  const seen = {};
+  (state.records || []).forEach(r => {
+    const t = new Date(r.at).getTime();
+    if (!seen[r.projectId] || t > seen[r.projectId]) seen[r.projectId] = t;
+  });
+  return liveSites(state.projects).filter(p =>
+    (!client || clientOf(p) === client) && (seen[p.id] || 0) < cutoff);
+}
+
+function allowanceStrip(a){
+  if (!a || a.limit == null) return '';
+  const slots = Array.from({ length: Math.min(a.limit, 20) }, (_, i) =>
+    `<div class="slot ${i < a.used ? (a.full ? 'full' : '') : 'free'}"></div>`).join('');
+  return `<div class="allow">
+    <div class="hd"><span class="num">${a.used} of ${a.limit} sites</span>
+      <span class="pill ${a.full ? 'stop' : 'go'}">${a.full ? 'AT YOUR LIMIT' : (a.limit - a.used) + ' FREE'}</span></div>
+    <div class="track">${slots}</div>
+    <small>${a.full
+      ? 'Mark a finished site as finished to free a slot, or talk to WRM about more.'
+      : 'Finished sites keep every record but stop counting.'}${a.done ? ' ' + a.done + ' finished.' : ''}</small></div>`;
+}
+
+async function finishSite(id, finished){
+  const p = (state.projects || []).find(x => x.id === id);
+  if (!p) return;
+  if (finished && !confirm('Mark ' + p.name + ' as finished? Everything is kept and you can reopen it at any time.')) return;
+  if (!finished){
+    const a = allowanceFor(clientOf(p));
+    if (a && a.full){ toast('No room — ' + a.client + ' is at ' + a.limit + ' sites'); return; }
+  }
+  try {
+    await CLOUD.setProjectActive(id, !finished);
+    p.active = !finished;
+    p.finishedAt = finished ? new Date().toISOString() : null;
+    toast(p.name + (finished ? ' marked finished' : ' reopened'));
+    if (document.getElementById('sheetwrap')) openSites(); else render();
+  } catch(e){ toast(String(e.message || e).slice(0, 110)); }
+}
+
 /* ---- picking a site ---------------------------------------------------
    This list used to sit at the bottom of the dashboard, under the charts,
    which is the last place anyone looks. It is a button at the top now, and
@@ -1818,21 +1903,45 @@ function openSites(){
   const st = dashStats(state.client);
   if (!st.sites.length){ toast('No sites to show yet'); return; }
   const rank = { overdue:0, due:1, current:2 };
-  const sites = st.sites.slice().sort((a,b) =>
-    ((rank[a.grade.key] ?? 3) - (rank[b.grade.key] ?? 3)) ||
-    String(a.p.name||'').localeCompare(String(b.p.name||'')));
+  const sites = st.sites.slice()
+    .filter(x => x.p.active !== false)
+    .sort((a,b) =>
+      ((rank[a.grade.key] ?? 3) - (rank[b.grade.key] ?? 3)) ||
+      String(a.p.name||'').localeCompare(String(b.p.name||'')));
+  const finished = (state.projects || [])
+    .filter(p => p.active === false && (!state.client || clientOf(p) === state.client))
+    .sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
+  const manage = CLOUD.canMakeProjects();
+  const allow = allowanceFor(state.client);
   // Held on state, not passed through the onclick: a site called Dad's Yard
   // would close the JS string and break every row after it.
   state.sitePick = sites;
-  openSheet(`Sites · ${sites.length}`, sites.map((s,i) => `
-    <button class="row" onclick="pickSiteAt(${i})">
-      <span class="code">${esc((s.p.ref || s.p.name || '?').slice(-8).toUpperCase())}</span>
-      <span class="txt"><b>${esc(s.p.name)}</b>
-        <small>${esc(s.p.address || 'No address')}</small></span>
-      ${state.site && state.site.id === s.p.id
-        ? '<span class="pill go">CURRENT</span>'
-        : `<span class="pill ${s.grade.cls}">${s.grade.pill}</span>`}
-    </button>`).join(''));
+  openSheet(`Sites · ${sites.length}`,
+    allowanceStrip(allow) +
+    sites.map((s,i) => `
+    <div class="row">
+      <button class="rowmain" onclick="pickSiteAt(${i})">
+        <span class="code">${esc((s.p.ref || s.p.name || '?').slice(-8).toUpperCase())}</span>
+        <span class="txt"><b>${esc(s.p.name)}</b>
+          <small>${esc(s.p.address || 'No address')}</small></span>
+        <span class="pill ${s.grade.cls}">${s.grade.pill}</span>
+        ${state.site && state.site.id === s.p.id
+          ? '<span class="pill duty">OPEN</span>' : ''}
+      </button>
+      ${manage ? `<button class="pill act" title="Mark this site finished"
+        onclick="finishSite('${s.p.id}', true)">FINISH</button>` : ''}
+    </div>`).join('') +
+    (finished.length ? `<div class="eyebrow">Finished · ${finished.length}</div>
+      <p class="guide" style="margin:-4px 0 9px">Records kept. Not counted against the limit.</p>` +
+      finished.map(p => `
+      <div class="row" style="opacity:.78">
+        <button class="rowmain" onclick="closeSheet();pickProject('${p.id}')">
+          <span class="code">${esc((p.ref || p.name || '?').slice(-8).toUpperCase())}</span>
+          <span class="txt"><b>${esc(p.name)}</b>
+            <small>${esc(p.address || 'No address')}</small></span>
+        </button>
+        ${manage ? `<button class="pill act" onclick="finishSite('${p.id}', false)">REOPEN</button>` : ''}
+      </div>`).join('') : ''));
 }
 function pickSiteAt(i){
   const s = (state.sitePick || [])[i];
@@ -1904,12 +2013,30 @@ function viewProjects(){
         .map(([k,n,label]) => `<button onclick="openDrill('${k}')"><i>${n}</i><span>${label}</span></button>`).join('')}
     </div>
 
+    ${(() => {
+      const quiet = CLOUD.canMakeProjects() ? quietSites(state.client) : [];
+      if (!quiet.length) return '';
+      return `<div class="banner"><b>${quiet.length} site${quiet.length>1?'s have':' has'} had nothing for ${QUIET_DAYS} days</b>
+        ${esc(quiet.slice(0,4).map(p => p.name).join(', '))}${quiet.length>4 ? ' and others' : ''}.
+        If ${quiet.length>1?'they are':'it is'} finished, marking ${quiet.length>1?'them':'it'}
+        finished keeps every record and frees up ${quiet.length>1?'slots':'a slot'}.
+        <button class="pill act" style="margin-top:8px" onclick="openSites()">Open sites</button></div>`;
+    })()}
+
     <div class="eyebrow">Where it stands</div>
     ${dashFigures(st)}
 
-    ${CLOUD.canMakeProjects() ? `
-      <div class="eyebrow">Add</div>
-      <button class="btn primary" onclick="newProject()">+ New project</button>` : ''}
+    ${CLOUD.canMakeProjects() ? (() => {
+      const a = allowanceFor(state.client);
+      const full = a && a.full;
+      return `<div class="eyebrow">Add</div>
+      ${allowanceStrip(a)}
+      ${full ? `<div class="banner"><b>Maximum sites reached</b>
+        ${esc(a.client)} is using all ${a.limit} sites on their plan. Mark a site that has
+        finished as finished to free one, or contact WRM about a bigger plan.</div>` : ''}
+      <button class="btn primary" ${full ? 'disabled' : ''} onclick="newProject()">
+        ${full ? 'Maximum sites reached' : '+ New project'}</button>`;
+    })() : ''}
     <div class="eyebrow">Account</div>
     <div class="row" style="pointer-events:none">
       <span class="txt"><b>${esc((state.profile||{}).full_name || '')}</b>
@@ -2978,6 +3105,187 @@ function viewUsers(){
   </main>`;
 }
 
+/* ---- reminders ---------------------------------------------------------
+   Which forms are expected on which day, and who hears about it when one is
+   not done. A rule belongs either to a client — covering all their sites — or
+   to one site, which overrides the client rule for that form. */
+const WEEKDAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+function chaserTitle(c){
+  if (c.project_id){
+    const p = (state.projects||[]).find(p => p.id === c.project_id);
+    return p ? p.name : 'A site that has been removed';
+  }
+  return c.client || 'Unnamed client';
+}
+function formTitle(id){
+  const f = FORMS.find(f => f.id === id);
+  return f ? f.title : String(id || '').toUpperCase();
+}
+
+function viewChasers(){
+  const list = state.chasers || [];
+  const alerts = state.chaserLog || [];
+  const rows = list.map(c => `
+    <button class="row" onclick="chaserForm('${c.id}')">
+      <span class="code">${esc(String(c.form_id||'').toUpperCase())}</span>
+      <span class="txt"><b>${esc(chaserTitle(c))}${c.project_id ? ' — this site only' : ''}</b>
+        <small>${esc(formTitle(c.form_id))} &middot; ${esc(WEEKDAYS[c.weekday]||'?')} by ${esc(c.due_time||'')}
+          &middot; ${(c.notify_emails||[]).length ? esc((c.notify_emails||[]).join(', ')) : 'nobody listed'}</small></span>
+      <span class="pill ${c.active?'go':'grey'}">${c.active?'ON':'OFF'}</span>
+    </button>`).join('');
+
+  const log = alerts.slice(0, 12).map(a => {
+    const p = (state.projects||[]).find(p => p.id === a.project_id);
+    return `<div class="row" style="pointer-events:none">
+      <span class="code">${esc(String(a.form_id||'').toUpperCase())}</span>
+      <span class="txt"><b>${esc(p ? p.name : 'Unknown site')}</b>
+        <small>${esc(ukd(a.sent_at))} &middot; ${a.stage === 2 ? 'second reminder' : 'first reminder'}
+          &middot; ${(a.sent_to||[]).length ? esc((a.sent_to||[]).join(', ')) : 'nobody'}</small></span>
+      <span class="pill ${a.ok?'go':'stop'}">${a.ok?'SENT':'FAILED'}</span>
+    </div>`; }).join('');
+
+  // Nothing works without these two, and finding that out on a Monday morning
+  // is the wrong time, so say so plainly at the top.
+  const warn = [];
+  if (state.chaserReady && !state.chaserReady.emailReady)
+    warn.push('No email key is set, so nothing can be sent. Add a secret named SITECHECK_RESEND_KEY in Supabase.');
+  if (state.chaserReady && !state.chaserReady.cronReady)
+    warn.push('The scheduled job secret is missing, so nothing is running on a timer yet.');
+
+  return crumb('Projects',"go('projects')",'Reminders') + `<main>
+    <div class="banner"><b>Chasing what has not been done</b>
+      Set a day and a time a form is expected by. If nothing has been recorded against
+      a site by then, whoever is listed gets an email. A rule set on a client covers all
+      their sites; a rule on one site overrides it.</div>
+    ${warn.map(w => `<div class="banner"><b>Not working yet</b>${esc(w)}</div>`).join('')}
+    <div class="eyebrow">Reminders &middot; ${list.length}</div>
+    ${rows || '<div class="empty"><b>Nothing is being chased yet</b></div>'}
+    <div class="eyebrow">Add</div>
+    <button class="btn primary" onclick="chaserForm(null)">+ Add a reminder</button>
+    <button class="btn ghost" onclick="sendChaserTest()">Send me a test email</button>
+    ${log ? `<div class="eyebrow">Recently sent</div><div class="rows">${log}</div>` : ''}
+  </main>`;
+}
+
+async function openChasers(){
+  state.view = 'chasers'; render();
+  try {
+    const d = await CLOUD.listChasers();
+    state.chasers = d.schedules || [];
+    state.chaserLog = d.alerts || [];
+    state.chaserReady = { emailReady: d.emailReady, cronReady: d.cronReady };
+    render();
+  } catch(e){ toast(e.message || 'Could not load reminders'); }
+}
+
+function chaserForm(id){
+  const c = id ? (state.chasers||[]).find(x => x.id === id) : null;
+  const clients = [...new Set((state.projects||[]).map(p => clientOf(p)).filter(Boolean))].sort();
+  const forms = FORMS.slice().sort((a,b) => a.title.localeCompare(b.title));
+  openSheet(c ? 'Edit reminder' : 'Add a reminder', `
+    <div class="q"><label class="qt">Applies to</label>
+      <p class="guide">Pick a client to cover all of their sites, or one site to set
+        something different for just that one.</p>
+      <select id="ch_scope" onchange="chaserScope()">
+        <option value="client"${c && !c.project_id ? ' selected':''}>A whole client</option>
+        <option value="site"${c && c.project_id ? ' selected':''}>One site only</option>
+      </select></div>
+
+    <div class="q" id="ch_clientq"><label class="qt">Client</label>
+      <select id="ch_client">${clients.map(n =>
+        `<option value="${esc(n)}"${c && c.client === n ? ' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+
+    <div class="q" id="ch_siteq"><label class="qt">Site</label>
+      <select id="ch_site">${(state.projects||[]).map(p =>
+        `<option value="${esc(p.id)}"${c && c.project_id === p.id ? ' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+
+    <div class="q"><label class="qt">Which form</label>
+      <select id="ch_form">${forms.map(f =>
+        `<option value="${esc(f.id)}"${c && c.form_id === f.id ? ' selected':''}>${esc(f.code)} — ${esc(f.title)}</option>`).join('')}</select></div>
+
+    <div class="q"><label class="qt">Expected by</label>
+      <p class="guide">UK time, all year round — it follows the clocks.</p>
+      <select id="ch_day">${WEEKDAYS.map((d,i) =>
+        `<option value="${i}"${(c ? c.weekday : 1) === i ? ' selected':''}>${d}</option>`).join('')}</select>
+      <input type="time" id="ch_time" value="${esc(c ? c.due_time : '10:00')}"></div>
+
+    <div class="q"><label class="qt">Who to tell</label>
+      <p class="guide">Email addresses, separated by commas. They do not need a SiteCheck
+        login. WRM is copied in automatically.</p>
+      <input type="text" id="ch_to" value="${esc(c ? (c.notify_emails||[]).join(', ') : '')}"
+        placeholder="ops@example.com, manager@example.com" autocapitalize="none" autocorrect="off"></div>
+
+    <div class="q"><label class="qt">Chase again the next day</label>
+      <div class="seg" role="group">
+        <button type="button" data-v="yes" aria-pressed="${!c || c.chase_again !== false}"
+          onclick="segPick(this)">Yes</button>
+        <button type="button" data-v="no" aria-pressed="${c && c.chase_again === false}"
+          onclick="segPick(this)">No</button>
+      </div></div>
+
+    <div class="q"><label class="qt">Switched on</label>
+      <p class="guide">Turn a reminder off when a site finishes, rather than deleting it.</p>
+      <div class="seg" role="group">
+        <button type="button" data-v="yes" aria-pressed="${!c || c.active !== false}"
+          onclick="segPick(this)">On</button>
+        <button type="button" data-v="no" aria-pressed="${c && c.active === false}"
+          onclick="segPick(this)">Off</button>
+      </div></div>
+
+    <button class="btn primary" onclick="saveChaser('${c ? c.id : ''}')">Save reminder</button>
+    ${c ? `<button class="btn danger" onclick="removeChaser('${c.id}')">Remove this reminder</button>` : ''}`);
+  chaserScope();
+}
+
+// one picked button per group
+function segPick(btn){
+  [...btn.parentNode.children].forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+}
+const segValue = (sheetSel) => {
+  const g = document.querySelectorAll(sheetSel + ' button[aria-pressed="true"]');
+  return g.length ? g[0].getAttribute('data-v') : 'yes';
+};
+
+function chaserScope(){
+  const site = $('#ch_scope') && $('#ch_scope').value === 'site';
+  if ($('#ch_clientq')) $('#ch_clientq').style.display = site ? 'none' : '';
+  if ($('#ch_siteq'))   $('#ch_siteq').style.display   = site ? '' : 'none';
+}
+
+async function saveChaser(id){
+  const site = $('#ch_scope').value === 'site';
+  const segs = document.querySelectorAll('.sheetbox .seg');
+  const val = i => { const b = segs[i] && segs[i].querySelector('button[aria-pressed="true"]');
+                     return b ? b.getAttribute('data-v') : 'yes'; };
+  const schedule = {
+    id: id || undefined,
+    client: site ? null : $('#ch_client').value,
+    project_id: site ? $('#ch_site').value : null,
+    form_id: $('#ch_form').value,
+    weekday: Number($('#ch_day').value),
+    due_time: $('#ch_time').value,
+    notify_emails: $('#ch_to').value,
+    chase_again: val(0) === 'yes',
+    active: val(1) === 'yes',
+  };
+  try {
+    await CLOUD.saveChaser(schedule);
+    closeSheet(); toast('Reminder saved'); openChasers();
+  } catch(e){ toast(e.message || 'Could not save it'); }
+}
+
+async function removeChaser(id){
+  if (!confirm('Remove this reminder? Nothing will be chased for it after that.')) return;
+  try { await CLOUD.deleteChaser(id); closeSheet(); toast('Reminder removed'); openChasers(); }
+  catch(e){ toast(e.message || 'Could not remove it'); }
+}
+
+async function sendChaserTest(){
+  try { const d = await CLOUD.testChaser(); toast('Test sent to ' + (d.to || 'you')); }
+  catch(e){ toast(e.message || 'Could not send the test'); }
+}
+
 async function openUsers(){
   state.view = 'users'; render();
   try { state.users = await CLOUD.listUsers(); render(); }
@@ -3460,6 +3768,26 @@ async function savePerson(contractorId){
    asks who they are and makes them take a photograph. */
 
 const gateCode = () => (state.invites || []).find(i => i.kind === 'gate' && !i.revoked_at);
+
+/* Creates the gate code without taking anyone anywhere. makeGateCode() is
+   the version with the screen changes, for when somebody asks for one. */
+async function ensureGateCode(projectId){
+  try {
+    const have = (state.invites || []).some(i =>
+      i.project_id === projectId && i.kind === 'gate' && !i.revoked_at);
+    if (have) return;
+    const until = new Date();
+    until.setFullYear(until.getFullYear() + 10);
+    await CLOUD.createInvite({
+      project_id: projectId, contractor_id: null, kind: 'gate',
+      person_name: null, person_email: null, tasks: ['induction'],
+      expires_at: until.toISOString(),
+    });
+  } catch(e){
+    // Not worth failing the site creation over; it can be made by hand.
+    console.warn('gate code not created yet:', e && e.message);
+  }
+}
 
 async function makeGateCode(){
   if (!state.site) return;
@@ -4897,14 +5225,28 @@ async function saveSite(){
     toast('Only managers and superusers can create projects'); return;
   }
 
+  // Checked here as well as on the button, because the button is only a
+  // courtesy — this is the screen that actually creates the site.
+  if (state.editing === 'new'){
+    const a = allowanceFor(vals.client || state.client);
+    if (a && a.full){
+      toast(a.client + ' is already using all ' + a.limit + ' of their sites');
+      return;
+    }
+  }
+
   if(state.editing === 'new'){
     if (!vals.ref) vals.ref = nextProjectRef();
     vals.id = crypto.randomUUID();
     vals.ownerId = state.profile && state.profile.id;
+    vals.active = true;
     state.projects.unshift(vals);
     state.site = vals;
     await set('current', vals.id);
     toast('Project created');
+    // The code that goes on the gate is part of setting a site up, not a
+    // separate errand to remember later.
+    ensureGateCode(vals.id);
   } else {
     Object.assign(state.site, vals);
     toast('Site details saved');

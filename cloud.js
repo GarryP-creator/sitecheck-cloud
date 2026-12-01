@@ -139,6 +139,70 @@ const CLOUD = (() => {
      so blocking the app would strand someone on site for no gain. */
   const needsPassword = () => !pwKnownGood && navigator.onLine;
 
+  /* --- the device PIN ----------------------------------------------------
+     Optional, per device, and not a credential: it authenticates nothing to
+     the server. All it does is re-open a session this device already holds,
+     which is why it can work with no signal when the password cannot.
+
+     What it protects against is somebody picking up the phone. It is NOT
+     protection against someone who can read the browser's storage — the
+     Supabase session lives there either way, so such a person would not need
+     the PIN at all. Say so plainly rather than implying a safe where there
+     is a drawer lock.
+
+     The real teeth are in the attempt count: five wrong and the local
+     session is thrown away, so the phone is back to needing a User ID, a
+     password and a signal. Five guesses out of a million, once.
+
+     PBKDF2 rather than a bare hash. It buys little against a six-digit
+     space, but storing a raw digest of a PIN would be careless and costs
+     nothing to avoid.                                                     */
+  const PIN_TRIES = 5;
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+  async function pinDigest(pin, saltB64){
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey(
+      'raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name:'PBKDF2', salt: unb64(saltB64), iterations: 200000, hash:'SHA-256' },
+      base, 256);
+    return b64(bits);
+  }
+
+  const validPin = p => /^\d{6}$/.test(String(p || ''));
+
+  async function setDevicePin(pin){
+    if (!validPin(pin)) throw new Error('The PIN must be six digits');
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    await DB.set('pin', { salt, hash: await pinDigest(pin, salt), tries: 0, at: Date.now() });
+  }
+
+  const hasDevicePin = async () => !!(await DB.get('pin'));
+  const clearDevicePin = () => DB.del('pin');
+
+  /* Returns { ok } or { ok:false, reason, left }. On the last wrong try the
+     session goes with it — reason 'wiped' means the app is now signed out. */
+  async function checkDevicePin(pin){
+    const rec = await DB.get('pin');
+    if (!rec) return { ok:false, reason:'nopin' };
+
+    if (await pinDigest(pin, rec.salt) === rec.hash){
+      rec.tries = 0;
+      await DB.set('pin', rec);
+      return { ok:true };
+    }
+
+    rec.tries = (rec.tries || 0) + 1;
+    if (rec.tries >= PIN_TRIES){
+      await signOut();                    // clears the profile and the PIN
+      return { ok:false, reason:'wiped' };
+    }
+    await DB.set('pin', rec);
+    return { ok:false, reason:'wrong', left: PIN_TRIES - rec.tries };
+  }
+
   /* --- signing in --------------------------------------------------------- */
   async function signIn(userId, password){
     const c = client();
@@ -214,6 +278,7 @@ const CLOUD = (() => {
     pwKnownGood = true;
     await DB.del('profile');
     await DB.del('pwOk');
+    await DB.del('pin');        // the PIN only ever unlocks a session; no session, no PIN
     const c = client();
     if (c) try { await c.auth.signOut(); } catch(e){}
   }
@@ -259,6 +324,10 @@ const CLOUD = (() => {
   const rowToProject = r => ({
     id: r.id, ref: r.ref, name: r.name, address: r.address || '', client: r.client || '',
     ownerId: r.owner_id, updatedAt: r.updated_at,
+    // A finished site keeps everything and stays readable; it just stops
+    // counting against the client's allowance. Older rows have no column
+    // value yet, so anything not explicitly false is treated as running.
+    active: r.active !== false, finishedAt: r.finished_at || null,
     inductionNotes: r.induction_notes || '',
     inductionDocs: Array.isArray(r.induction_docs) ? r.induction_docs : [],
     wrmSiteRef: r.wrm_site_ref || '',
@@ -271,6 +340,8 @@ const CLOUD = (() => {
       induction_notes: p.inductionNotes || null,
       induction_docs: p.inductionDocs || [],
       wrm_site_ref: (p.wrmSiteRef || '').trim() || null,
+      active: p.active !== false,
+      finished_at: p.active === false ? (p.finishedAt || new Date().toISOString()) : null,
       updated_at: new Date().toISOString(), updated_by: profile && profile.id,
     };
     const c = client();
@@ -278,6 +349,25 @@ const CLOUD = (() => {
     const { error } = await c.from('projects').upsert(row);
     if (error){ await DB.queue({ kind:'project', row }); return { queued:true, error }; }
     return { queued:false };
+  }
+
+  /* --- what each client is allowed ----------------------------------------
+     Set by WRM and read-only to everyone else: the table has a select policy
+     and nothing more, so an upsert from here would simply be refused. */
+  async function listPlans(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('client_plans').select('*');
+    if (error) return [];
+    return data || [];
+  }
+
+  async function setProjectActive(id, active){
+    const c = client(); if (!c) throw new Error('You need a connection for this');
+    const patch = { active: !!active, finished_at: active ? null : new Date().toISOString(),
+                    updated_at: new Date().toISOString(), updated_by: profile && profile.id };
+    const { error } = await c.from('projects').update(patch).eq('id', id);
+    if (error) throw error;
+    return patch;
   }
 
   /* --- records -----------------------------------------------------------
@@ -441,6 +531,26 @@ const CLOUD = (() => {
   const saveEmailSettings = (s)         => callAdmin({ action:'savesettings', ...s });
   const testEmail         = (s)         => callAdmin({ action:'testmail', ...s });
   const sendWelcome       = (id, userId, password) => callAdmin({ action:'welcome', id, userId, password });
+
+  /* --- reminders ----------------------------------------------------------
+     Which forms are expected on which day, and who gets told when one is not
+     done. Same shape as callAdmin: the function holds the privileged key and
+     decides whether the caller is allowed, so nothing here is a control. */
+  async function callChaser(body){
+    const c = client(); if (!c) throw new Error('You need a connection');
+    const { data, error } = await c.functions.invoke('chaser', { body });
+    if (error){
+      let msg = error.message || 'Request failed';
+      try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch(e){}
+      throw new Error(msg);
+    }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
+  const listChasers  = ()          => callChaser({ action:'list' });
+  const saveChaser   = (schedule)  => callChaser({ action:'save', schedule });
+  const deleteChaser = (id)        => callChaser({ action:'delete', id });
+  const testChaser   = (to)        => callChaser({ action:'test', to });
 
   /* --- the client portal --------------------------------------------------
      Handing a signed record over to WRM's client portal. The app only ever
@@ -615,11 +725,14 @@ const CLOUD = (() => {
   return {
     client, emailFor, validId,
     pwProblem, suggestPassword, needsPassword, changePassword,
+    setDevicePin, hasDevicePin, clearDevicePin, checkDevicePin, validPin,
     signIn, signOut, restore, me, isSuper, canMakeProjects,
     pullProjects, saveProject, pushRecord, pullRecords, flush,
     startLive, stopLive,
     listUsers, saveProfile, createUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
+    listPlans, setProjectActive,
+    listChasers, saveChaser, deleteChaser, testChaser,
     listShares, share, unshare,
     listContractors, saveContractor, removeContractor,
     listInvites, createInvite, updateInvite, makeToken,
