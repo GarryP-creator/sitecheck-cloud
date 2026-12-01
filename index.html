@@ -821,9 +821,12 @@ const state = { view:'login', uid:'', loginMsg:'', setPwMsg:'', fails:0, lockUnt
    is gated on this check: without it the app simply has no PIN, which is the
    behaviour today. It also means index.html and cloud.js can be deployed out
    of step without the app dying on the way up. */
+// Device PIN is parked until the management board agrees it. Flip to true to
+// switch it on everywhere; the code behind it is built and tested.
+const PIN_ENABLED = false;
 function pinSupported(){
   try {
-    return typeof CLOUD !== 'undefined'
+    return PIN_ENABLED && typeof CLOUD !== 'undefined'
       && typeof CLOUD.hasDevicePin   === 'function'
       && typeof CLOUD.checkDevicePin === 'function';
   } catch(e){ return false; }
