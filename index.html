@@ -984,6 +984,7 @@ function render(){
   if (v==='docs')     body = viewDocs();
   if (v==='audit')    body = viewAudit();
   if (v==='visitors') body = viewVisitors();
+  if (v==='chasers')  body = viewChasers();
   $('#app').innerHTML = shell(body);
   const m = $('main');
   if (m && ['fill','record','records','list','site'].includes(v)) m.classList.add('two');
