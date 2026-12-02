@@ -393,11 +393,53 @@ const CLOUD = (() => {
     return { queued:false };
   }
 
-  async function pullRecords(){
+  /* Records never change once they are up (the database refuses any edit), so
+     after the first full pull a sync only needs the rows that have ARRIVED
+     since the last one. "Arrived" is the server's created_at, not signed_at:
+     a record signed offline last week and sent up today is new to everyone
+     else today. The window starts two minutes before the newest row seen, so
+     a row committed a moment late is not skipped; repeats are harmless, as
+     putRecords simply writes the same record again.
+
+     Before this, every sync re-downloaded the newest 500 records in full,
+     photos and signatures included, every minute, on every device — about
+     3MB a time, which at a few hundred users is most of the bill.
+
+     opts.full        pull the newest 500 again, as before (first run, or the
+                      person asking to refresh everything)
+     opts.projectIds  pull everything for these sites only, for a site that
+                      has just become visible to this person          */
+  const CURSOR_OVERLAP_MS = 2 * 60 * 1000;
+  const cursorKey = () => 'recordsCursor:' + ((profile && profile.id) || 'anon');
+
+  async function pullRecords(opts){
     const c = client(); if (!c) return null;
-    const { data, error } = await c.from('records')
-      .select('*').order('signed_at', { ascending: false }).limit(500);
+    const o = opts || {};
+    const key = cursorKey();
+    const cursor = (o.full || o.projectIds) ? null : await DB.get(key);
+
+    let q = c.from('records').select('*');
+    if (o.projectIds && o.projectIds.length){
+      q = q.in('project_id', o.projectIds).order('signed_at', { ascending: false }).limit(500);
+    } else if (cursor){
+      const from = new Date(new Date(cursor).getTime() - CURSOR_OVERLAP_MS).toISOString();
+      // oldest first, so a long gap is caught up in steps without losing place
+      q = q.gte('created_at', from).order('created_at', { ascending: true }).limit(1000);
+    } else {
+      // first run on this device: the newest 500, exactly as before
+      q = q.order('signed_at', { ascending: false }).limit(500);
+    }
+    let { data, error } = await q;
+    if (error && cursor){
+      // If the "since last time" query is ever refused, fall back to the old
+      // full pull rather than leave the device unable to sync at all.
+      console.warn('incremental pull failed, falling back to full:', error.message || error);
+      ({ data, error } = await c.from('records').select('*')
+        .order('signed_at', { ascending: false }).limit(500));
+    }
     if (error) throw error;
+    const rows = data || [];
+
     // A record made on this device carries a copy of its project, because the
     // PDF masthead and the record screen both need the name, reference and
     // address. One arriving from the server has to be given the same, or it
@@ -405,8 +447,21 @@ const CLOUD = (() => {
     // record written on another device was opened here.
     const projects = await DB.get('projects') || [];
     const byId = Object.fromEntries(projects.map(p => [p.id, p]));
-    const list = (data || []).map(row => rowToRecord(row, byId[row.project_id]));
-    await DB.putRecords(list);
+    const list = rows.map(row => rowToRecord(row, byId[row.project_id]));
+    if (list.length) await DB.putRecords(list);
+
+    // Move the marker on to the newest arrival seen. A site-only pull leaves it
+    // alone: those rows are old arrivals, and the marker belongs to the whole
+    // list. Compared as times, never as strings.
+    if (!o.projectIds){
+      let newest = cursor ? new Date(cursor).getTime() : 0;
+      let newestIso = cursor || null;
+      for (const r of rows){
+        const t = r.created_at ? new Date(r.created_at).getTime() : 0;
+        if (t > newest){ newest = t; newestIso = r.created_at; }
+      }
+      if (newestIso && newestIso !== cursor) await DB.set(key, newestIso);
+    }
     return list;
   }
 
