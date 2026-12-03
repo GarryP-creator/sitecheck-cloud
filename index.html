@@ -936,6 +936,17 @@ async function syncNow(quiet, full){
       const cur = await get('current');
       state.site = projects.find(p => p.id === cur) || state.site;
       if (state.site && !projects.find(p => p.id === state.site.id)) state.site = null;
+      // Forget downloaded records for sites this person can no longer see (a
+      // site deleted, or access taken away). Only copies that are already on
+      // the server are dropped, never work still waiting to go up, and only
+      // when the site list came back with something in it. If the site comes
+      // back, the "newly visible" check below fetches its records again.
+      if (projects.length){
+        const ids = new Set(projects.map(p => p.id));
+        for (const r of await DB.allRecords()){
+          if (r.synced && r.projectId && !ids.has(r.projectId)) await DB.delRecord(r.id);
+        }
+      }
     }
     const records = await CLOUD.pullRecords({ full: !!full });
     // A site that has only just become visible (a new share, a new site from
