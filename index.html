@@ -92,6 +92,8 @@ header.app{background:var(--ink);color:#fff}
   border-top:4px solid var(--hivis);border-radius:5px;box-shadow:0 10px 34px rgba(0,0,0,.28);
   min-width:238px;overflow:hidden;padding:6px}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
+.acctver:empty{display:none}
 .acctwho b{display:block;font-size:14px}
 .acctwho small{display:block;font-size:11px;color:var(--ink-soft);font-family:var(--mono);
   letter-spacing:.06em;text-transform:uppercase;margin-top:3px}
@@ -2102,7 +2104,7 @@ async function pickProject(id){
 }
 
 function newProject(){
-  if (!CLOUD.canMakeProjects()){ toast('Only managers and superusers can create projects'); return; }
+  if (!CLOUD.canMakeProjects()){ toast('Only managers and client admins can create projects'); return; }
   state.editing = 'new'; state.view = 'site'; render();
 }
 
@@ -2242,7 +2244,7 @@ function tiles(){
       ${tile('Report a hazard','Fast capture with a photo',ICONS.hazard,'var(--stop)',"startForm('hz01')",'~1 min')}
       ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"startForm('ac01')",'')}
       ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"startForm('tb01')",'')}
-      ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", state.records.length+' saved')}
+      ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
       ${tile('Reports','Download to a spreadsheet',ICONS.reports,'var(--duty)',"go('reports')", '')}
       ${tile('Documents','PDFs, plans and registers',ICONS.docs,'#0B7285',"openDocs()", '')}
       ${tile('History','Every change, who and when',ICONS.history,'var(--ink-soft)',"openAudit()", '')}
@@ -3064,13 +3066,14 @@ function toggleAccount(ev){
     <div class="acctmenu" role="menu">
       <div class="acctwho">
         <b>${esc(p.full_name || '')}</b>
-        <small>${esc(p.user_id || '')} &middot; ${esc(p.role || '')}</small>
+        <small>${esc(p.user_id || '')} &middot; ${esc(roleName(p.role))}${
+          (p.client||'').trim() ? ' &middot; ' + esc(p.client.trim()) : ''}</small>
       </div>
       ${CLOUD.isSuper() ? `<button role="menuitem" onclick="closeAccount();openChasers()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
         Reminders</button>` : ''}
-      ${CLOUD.isSuper() ? `<button role="menuitem" onclick="closeAccount();openUsers()">
+      ${CLOUD.canManagePeople() ? `<button role="menuitem" onclick="closeAccount();openUsers()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/></svg>
         People and roles</button>` : ''}
@@ -3103,8 +3106,18 @@ function toggleAccount(ev){
           <path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/>
           <path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
         Sign out</button>
+      <div class="acctver" id="acctver"></div>
     </div>`;
   document.body.appendChild(el);
+  // Which version this device is running, read from the installed copy so it
+  // always matches what is really there. Blank where the browser has no cache.
+  try {
+    if (window.caches) caches.keys().then(keys => {
+      const nums = keys.map(x => (/^sitecheck-cloud-v(\d+)$/.exec(x) || [])[1]).filter(Boolean).map(Number);
+      const v = document.getElementById('acctver');
+      if (nums.length && v) v.textContent = 'Version ' + Math.max(...nums);
+    }).catch(() => {});
+  } catch(e){}
 }
 function closeAccount(){ const el = document.getElementById('acctmenu'); if (el) el.remove(); }
 
@@ -3113,25 +3126,34 @@ function closeAccount(){ const el = document.getElementById('acctmenu'); if (el)
    login needs a privileged key that must never sit in a browser. This screen
    sets up the profile that goes with it — the name, role and real email —
    and tells you exactly what to type into the dashboard.               */
+const ROLE_NAMES = { site:'Site user', manager:'Manager', client_admin:'Client admin', superuser:'WRM superuser' };
+const ROLE_CODES = { site:'SITE', manager:'MGR', client_admin:'ADMIN', superuser:'SUPER' };
+const roleName = r => ROLE_NAMES[r] || r || 'Site user';
+const companyOf = u => ((u && u.client) || '').trim();
+
 function viewUsers(){
+  const sup = CLOUD.isSuper();
   const rows = (state.users||[]).map(u => `
     <button class="row" onclick="editUser('${u.id}')">
-      <span class="code">${esc((u.role||'site').slice(0,5).toUpperCase())}</span>
+      <span class="code">${esc(ROLE_CODES[u.role] || 'SITE')}</span>
       <span class="txt"><b>${esc(u.user_id)}</b>
-        <small>${esc(u.full_name||'')}${u.email?' · '+esc(u.email):''}${
+        <small>${esc(u.full_name||'')} &middot; ${esc(roleName(u.role))}${
+          sup ? ' &middot; ' + esc(companyOf(u) || 'WRM') : ''}${u.all_sites && ['site','manager'].includes(u.role) ? ' &middot; all sites' : ''}${u.email?' · '+esc(u.email):''}${
           u.email && !u.welcome_sent_at ? ' · no welcome sent' : ''}</small></span>
       <span class="pill ${u.active?'go':'grey'}">${u.active?'ACTIVE':'OFF'}</span>
     </button>`).join('');
   return crumb('Projects',"go('projects')",'People') + `<main>
     <div class="banner"><b>Accounts</b>
       Add someone here and they can sign in straight away with the User ID and temporary password you set.
-      Share a project with them and it appears on their device.</div>
+      Share a project with them and it appears on their device.${sup ? '' : `
+      <br><br>You can add site users and managers for ${esc(CLOUD.myClient()||'your company')}.
+      Ask WRM if you need another client admin.`}</div>
     <div class="eyebrow">Accounts &middot; ${(state.users||[]).length}</div>
     ${rows || '<div class="empty"><b>No profiles yet</b></div>'}
     <div class="eyebrow">Add</div>
     <button class="btn primary" onclick="newUser()">+ Add a person</button>
-    <div class="eyebrow">Settings</div>
-    <button class="btn ghost" onclick="openEmailSettings()">Welcome email wording</button>
+    ${sup ? `<div class="eyebrow">Settings</div>
+    <button class="btn ghost" onclick="openEmailSettings()">Welcome email wording</button>` : ''}
   </main>`;
 }
 
@@ -3322,13 +3344,29 @@ async function openUsers(){
   catch(e){ toast('Could not load people'); }
 }
 
-function newUser(){ userForm(null); }
-function editUser(id){ userForm((state.users||[]).find(u => u.id === id)); }
+function newUser(){ state.accessDraft = new Set(); state.accessUser = null; userForm(null); }
+function editUser(id){
+  const u = (state.users||[]).find(u => u.id === id);
+  // A client admin manages site users and managers. Anyone else on their list
+  // (themselves, another client admin) is WRM's to change.
+  if (u && !CLOUD.isSuper() && (u.id === (state.profile||{}).id || !['site','manager'].includes(u.role))){
+    toast(u.id === (state.profile||{}).id ? 'Ask WRM to change your own account' : 'Ask WRM to change a client admin');
+    return;
+  }
+  state.accessUser = u || null;
+  state.accessDraft = new Set();
+  // Which sites they already have, so the ticks start where things are.
+  CLOUD.listUserShares(id)
+    .then(ids => { state.accessDraft = new Set(ids); userForm(u); })
+    .catch(() => { toast('Could not load their sites — check your connection'); });
+}
 
 /* One screen, one step. The account and the profile are created together by
    the admin-users function, so nobody has to touch the Supabase dashboard. */
 function userForm(u){
   const isNew = !u;
+  state.accessDraftOriginal = new Set(state.accessDraft || []);
+  state.accessAll = null;
   openSheet(isNew ? 'Add a person' : 'Edit ' + u.user_id, `
     <div class="q"><label class="qt">User ID</label>
       <p class="guide">What they type to sign in. Letters, numbers, dots, hyphens or underscores.</p>
@@ -3351,12 +3389,18 @@ function userForm(u){
       <input type="text" id="u_email" value="${esc(u&&u.email?u.email:'')}" placeholder="dave@example.com"></div>
 
     <div class="q"><label class="qt">Role</label>
-      <select id="u_role">
-        ${['site','manager','superuser'].map(r=>`<option value="${r}"${u&&u.role===r?' selected':''}>${
-          r==='site'?'Site — records on projects shared with them'
-          : r==='manager'?'Manager — creates projects and shares them'
-          : 'Superuser — everything, including people'}</option>`).join('')}
-      </select></div>
+      <select id="u_role" onchange="refreshAccess()">
+        ${(CLOUD.isSuper() ? ['site','manager','client_admin','superuser'] : ['site','manager']).map(r=>`<option value="${r}"${u&&u.role===r?' selected':''}>${
+          r==='site'?'Site user — records on sites shared with them'
+          : r==='manager'?'Manager — creates sites and shares them, sees accident reports'
+          : r==='client_admin'?'Client admin — all their company\'s sites, adds their own people'
+          : 'WRM superuser — everything, every client'}</option>`).join('')}
+      </select>
+      <p class="guide"><a href="#" onclick="event.preventDefault();openRolesGuide()">What each role can see and do</a></p></div>
+
+    ${userCompanyField(u)}
+
+    <div id="u_access">${accessField(u)}</div>
 
     ${u && u.id !== (state.profile||{}).id ? `<div class="q"><label class="qt">Status</label>
       <select id="u_active"><option value="1"${u.active?' selected':''}>Active</option>
@@ -3375,6 +3419,123 @@ function userForm(u){
 
     <button class="btn go" id="u_save" onclick="saveUser(${isNew?'null':`'${u.id}'`})">
       ${isNew?'Create account':'Save changes'}</button>`);
+}
+
+/* Which company a person belongs to decides which people they can see, and
+   which sites a client admin looks after. WRM picks from the clients that
+   already have sites, so a typo cannot create a company of one. A client
+   admin's people always join their own company. */
+function userCompanyField(u){
+  if (!CLOUD.isSuper()){
+    return `<div class="q"><label class="qt">Company</label>
+      <p class="guide">${esc(CLOUD.myClient() || '')} — everyone you add joins your company.</p></div>`;
+  }
+  const current = companyOf(u);
+  const names = clientList().map(c => c[0]);
+  if (current && !names.includes(current)) names.unshift(current);
+  return `<div class="q"><label class="qt">Company</label>
+    <p class="guide">Blank for WRM staff. A client admin must have one; a superuser must not.
+      A client only appears here once they have at least one site.</p>
+    <select id="u_client" onchange="refreshAccess()">
+      <option value=""${current?'':' selected'}>WRM staff (no client)</option>
+      ${names.map(n => `<option value="${esc(n)}"${n===current?' selected':''}>${esc(n)}</option>`).join('')}
+    </select></div>`;
+}
+
+/* Access: which sites this person can use. Client admins and WRM superusers
+   already see everything they should, so the section only appears for site
+   users and managers. "All sites" covers every site of their company,
+   including ones created later; otherwise each ticked site is shared with
+   them as normal. */
+function accessCompany(u){
+  if (!CLOUD.isSuper()) return CLOUD.myClient() || '';
+  const box = document.getElementById('u_client');
+  return box ? box.value.trim() : companyOf(u);
+}
+function accessRole(u){
+  const box = document.getElementById('u_role');
+  return box ? box.value : ((u && u.role) || 'site');
+}
+function sitesFor(company){
+  return (state.projects || [])
+    .filter(p => p.active !== false && (company ? clientOf(p) === company : true))
+    .sort((a,b) => (a.name||'').localeCompare(b.name||''));
+}
+function accessField(u){
+  const role = accessRole(u), co = accessCompany(u);
+  if (!['site','manager'].includes(role)){
+    return `<div class="q"><label class="qt">Access</label>
+      <p class="guide">${role === 'client_admin'
+        ? 'A client admin sees every site belonging to their company automatically.'
+        : 'Superusers see every site.'}</p></div>`;
+  }
+  const all = state.accessAll != null ? state.accessAll : !!(u && u.all_sites);
+  const sites = sitesFor(co);
+  const draft = state.accessDraft || new Set();
+  return `<div class="q"><label class="qt">Access</label>
+    <p class="guide">Which sites they can use. They see and record on these only.</p>
+    ${co ? `<label class="pick"><input type="checkbox" id="u_all"${all?' checked':''} onchange="toggleAllSites()">
+      <span class="txt"><b>All ${esc(co)} sites</b><small>Including any new sites added later</small></span></label>` : ''}
+    ${sites.length ? sites.map(p => `<label class="pick" style="margin-left:${co?'18px':'0'}">
+      <input type="checkbox" class="u_site" value="${p.id}"${all || draft.has(p.id) ? ' checked' : ''}${all ? ' disabled' : ''}>
+      <span class="txt"><b>${esc(p.name)}</b><small>${esc(p.ref || '')}${co ? '' : ' · ' + esc(clientOf(p) || 'no client')}</small></span>
+    </label>`).join('') : `<div class="empty"><b>No sites yet${co ? ' for ' + esc(co) : ''}</b></div>`}
+  </div>`;
+}
+function rememberAccess(){
+  const allBox = document.getElementById('u_all');
+  state.accessAll = allBox ? allBox.checked : (state.accessAll || false);
+  if (!(allBox && allBox.checked)){
+    state.accessDraft = new Set([...document.querySelectorAll('.u_site')].filter(b => b.checked).map(b => b.value));
+  }
+}
+function refreshAccess(){
+  rememberAccess();
+  const el = document.getElementById('u_access');
+  if (el) el.innerHTML = accessField(state.accessUser);
+}
+function toggleAllSites(){
+  const on = (document.getElementById('u_all') || {}).checked;
+  if (!on) state.accessAll = false;
+  document.querySelectorAll('.u_site').forEach(b => {
+    b.disabled = !!on;
+    b.checked = on ? true : (state.accessDraft || new Set()).has(b.value);
+  });
+  if (on) state.accessAll = true;
+}
+/* After the account is saved: share the newly ticked sites, unshare the
+   unticked ones. With "All sites" on, individual shares are left as they are
+   — they make no difference while it is on, and come back into play if it is
+   turned off. */
+async function applyAccess(personId, role){
+  if (!['site','manager'].includes(role)) return;
+  const allBox = document.getElementById('u_all');
+  if (allBox && allBox.checked) return;
+  const boxes = [...document.querySelectorAll('.u_site')];
+  const before = state.accessDraftOriginal || new Set();
+  let failed = 0;
+  for (const b of boxes){
+    try {
+      if (b.checked && !before.has(b.value)) await CLOUD.share(b.value, personId, true);
+      if (!b.checked && before.has(b.value)) await CLOUD.unshare(b.value, personId);
+    } catch(e){ failed++; }
+  }
+  if (failed) toast(failed + ' site change' + (failed>1?'s':'') + ' did not save — try again from their account');
+}
+
+function openRolesGuide(){
+  openSheet('What each role can do', `
+    <p class="sheetnote"><b>Site user</b> — sees only the sites shared with them. Fills in forms and
+      uploads documents there. Sees accident reports they filed themselves, not other people's.</p>
+    <p class="sheetnote"><b>Manager</b> — creates sites for their company (within its allowance) and shares
+      them. Sees everything on the sites they created or that are shared with them, including accident reports.</p>
+    <p class="sheetnote"><b>Client admin</b> — sees and manages every site belonging to their company,
+      including accident reports. Adds, edits and deactivates their company's site users and managers.</p>
+    <p class="sheetnote"><b>WRM superuser</b> — WRM staff only. Every client, every site, every person.</p>
+    <p class="sheetnote"><b>Which sites</b> — site users and managers only see the sites ticked under Access
+      on their account, or every site of their company if "All sites" is ticked (new sites included).</p>
+    <p class="sheetnote">Nobody outside WRM can see another company's sites, records or people.</p>
+    <button class="btn go" onclick="closeSheet()">Got it</button>`);
 }
 
 /* The generator lives in cloud.js next to the rules it has to satisfy, so a
@@ -3396,9 +3557,14 @@ async function saveUser(existingId){
   const email  = val('u_email').trim();
   const role   = val('u_role');
   const activeBox = document.getElementById('u_active');
+  const clientBox = document.getElementById('u_client');
+  const company = CLOUD.isSuper() ? (clientBox ? clientBox.value.trim() : '') : (CLOUD.myClient() || '');
+  const allSites = !!(document.getElementById('u_all') || {}).checked;
 
   if (!CLOUD.validId(userId)){ toast('User ID: 3+ letters, numbers, dots, hyphens or underscores'); return; }
   if (!name){ toast('Enter their full name'); return; }
+  if (role === 'client_admin' && !company){ toast('A client admin needs a company'); return; }
+  if (role === 'superuser' && company){ toast('Superusers are WRM staff — set the company to WRM'); return; }
   // Blank on an existing account means "leave their password alone". Blank on
   // a new one is not a choice, it is a missing field.
   if (!existingId || pw){
@@ -3411,7 +3577,8 @@ async function saveUser(existingId){
     const wantsWelcome = ((document.getElementById('u_welcome')||{}).value === '1') && !!email;
 
     if (!existingId){
-      const res = await CLOUD.createUser(userId, pw, name, email, role, wantsWelcome);
+      const res = await CLOUD.createUser(userId, pw, name, email, role, wantsWelcome, company, allSites);
+      if (res && res.id) await applyAccess(res.id, role);
       // The account is made either way. Whether the email got out is a separate
       // question, and the screen says which — so nobody assumes it arrived.
       const mail = (res && res.mail) || { sent:false };
@@ -3434,9 +3601,12 @@ async function saveUser(existingId){
           them and it will appear on their device.</p>
         <button class="btn go" onclick="closeSheet()">Done</button>`);
     } else {
-      await CLOUD.saveProfile({ id: existingId, user_id: userId, full_name: name,
-        email: email || null, role,
-        active: activeBox ? activeBox.value === '1' : true });
+      const fields = { fullName: name, email: email || null, role,
+        active: activeBox ? activeBox.value === '1' : true };
+      if (CLOUD.isSuper()) fields.client = company || null;
+      fields.allSites = allSites;
+      await CLOUD.updateUser(existingId, fields);
+      await applyAccess(existingId, role);
 
       // Sending the welcome again sets the password as part of the same call,
       // so it must not also be set separately — that would leave two different
@@ -4243,14 +4413,20 @@ async function openShare(){
     const [users, shares] = await Promise.all([CLOUD.listUsers(), CLOUD.listShares(state.site.id)]);
     const meId = (state.profile||{}).id;
     const shared = new Set(shares.map(x => x.user_id));
-    const others = users.filter(u => u.id !== meId && u.id !== state.site.ownerId && u.active);
+    // Only people from this site's own company, plus WRM staff. Stops a
+    // superuser (who sees everyone) sharing a GP site with a Mardale user.
+    const siteCo = clientOf(state.site);
+    const others = users.filter(u => u.id !== meId && u.id !== state.site.ownerId && u.active
+      && (!companyOf(u) || !siteCo || companyOf(u) === siteCo));
     openSheet('Share ' + state.site.name, `
       <p class="sheetnote">Anyone ticked can see this project and everything recorded on it.
-        Accident reports stay private to whoever raised them.</p>
+        Accident reports are seen by managers and client admins on the site, and by whoever raised them —
+        not by site users.</p>
       ${others.length ? others.map(u => `
         <label class="pick">
           <input type="checkbox" class="sharebox" value="${u.id}"${shared.has(u.id)?' checked':''}>
-          <span class="txt"><b>${esc(u.user_id)}</b><small>${esc(u.full_name||'')} · ${esc(u.role)}</small></span>
+          <span class="txt"><b>${esc(u.user_id)}</b><small>${esc(u.full_name||'')} · ${esc(roleName(u.role))}${
+            companyOf(u) ? '' : ' · WRM'}</small></span>
         </label>`).join('') : '<div class="empty"><b>Nobody else to share with yet</b></div>'}
       <button class="btn go" onclick="saveShares()">Save sharing</button>`);
   } catch(e){ toast('Could not load the list'); }
@@ -4954,28 +5130,35 @@ function report(which){
 }
 
 /* ---- records ---- */
+/* A site's screens show that site's records only. Totals across a client's
+   sites belong on the dashboard; showing every site's records here made one
+   client's work appear under another client's site for anyone (a WRM
+   superuser) who can see both. With no site chosen, everything is shown. */
+function siteRecords(){
+  const cur = state.site ? state.site.id : null;
+  return cur ? state.records.filter(r => r.projectId === cur) : state.records;
+}
 function viewRecords(){
-  if(!state.records.length) return crumb('Home',"go('home')",'Records') + `<main>
-    <div class="empty"><b>Nothing recorded yet</b>Completed forms appear here with their time stamp and reference. They stay on this device until you export them.</div>
+  const list = siteRecords();
+  const where = state.site ? esc(state.site.name) : 'All projects';
+  if(!list.length) return crumb('Home',"go('home')",'Records') + `<main>
+    <div class="empty"><b>Nothing recorded on ${where} yet</b>Completed forms appear here with their time stamp and reference.</div>
     <button class="btn primary" onclick="openList('checklist')">Start a form</button>
   </main>`;
-  const cur = state.site ? state.site.id : null;
-  const mine  = state.records.filter(r => r.projectId === cur);
-  const other = state.records.filter(r => r.projectId !== cur);
-  const rows = list => list.map(r=>`
+  const rows = l => l.map(r=>`
       <div class="row">
         <button class="tap" onclick="openRecord('${r.id}')">
           <span class="code">${r.code}</span>
-          <span class="txt"><b>${esc(r.title)}</b><small>${esc((r.site&&r.site.name)||'')} · ${uk(r.at)} · ${esc(r.by)}</small></span>
+          <span class="txt"><b>${esc(r.title)}</b><small>${uk(r.at)} · ${esc(r.by)}</small></span>
           <span class="pill ${r.fails>0?'stop':'go'}">${r.fails>0? r.fails+' FAIL':'PASS'}</span>
         </button>
         <button class="mini" onclick="quickPDF('${r.id}')" title="Download PDF">PDF</button>
       </div>`).join('');
-  return crumb('Home',"go('home')",state.records.length+' records') + `<main>
-    ${mine.length ? `<div class="eyebrow">${esc((state.site||{}).name||'This project')}</div>` + rows(mine) : ''}
-    ${other.length ? '<div class="eyebrow">Other projects</div>' + rows(other) : ''}
+  return crumb('Home',"go('home')",list.length+' records') + `<main>
+    <div class="eyebrow">${where}</div>
+    ${rows(list)}
     <div class="eyebrow">Housekeeping</div>
-    <button class="btn ghost" onclick="exportAll()">Export all records as a backup file</button>
+    <button class="btn ghost" onclick="exportAll()">Export all records on this device as a backup file</button>
   </main>`;
 }
 function quickPDF(id){
@@ -5204,7 +5387,10 @@ function viewSite(){
                    onclick="document.getElementById('s_ref').value=nextProjectRef()">Reset to next available</button>` : ''}
     </div>
     ${fld('address','Site address','Street, town, postcode')}
-    ${fld('client','Client','Client organisation')}
+    ${CLOUD.myClient() && !CLOUD.isSuper()
+      ? `<div class="q"><label class="qt">Client</label>
+           <p class="guide">${esc(CLOUD.myClient())} — sites you create belong to your company.</p></div>`
+      : fld('client','Client','Client organisation')}
 
     <div class="q"><label class="qt" for="s_wrmSiteRef">WRM client portal site</label>
       <p class="guide">The site reference in the client portal, e.g. GPC-0001. Set it once
@@ -5244,6 +5430,9 @@ async function saveSite(){
   const notesBox = $('#s_notes');
   if (notesBox) vals.inductionNotes = notesBox.value.trim();
   vals.inductionDocs = state.packDraft || ((state.site||{}).inductionDocs || []);
+  // Company users can only make and keep sites for their own company. The
+  // database refuses anything else; this just stops it getting that far.
+  if (CLOUD.myClient() && !CLOUD.isSuper()) vals.client = CLOUD.myClient();
   if(!vals.name){ toast('Give the project a name'); $('#s_name').focus(); return; }
 
   if (refInUse(vals.ref, state.editing === 'new' ? null : (state.site||{}).id)){
@@ -5252,7 +5441,7 @@ async function saveSite(){
   }
 
   if (state.editing === 'new' && !CLOUD.canMakeProjects()){
-    toast('Only managers and superusers can create projects'); return;
+    toast('Only managers and client admins can create projects'); return;
   }
 
   // Checked here as well as on the button, because the button is only a

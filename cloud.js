@@ -300,6 +300,14 @@ const CLOUD = (() => {
              screen they are not going to visit. */
           pwKnownGood = hasOwnPassword(data.session.user);
           await DB.set('pwOk', pwKnownGood);
+          /* Pick up any change WRM or a client admin has made to this person
+             since they last signed in: role, company, name. If the read fails
+             the cached profile stands. */
+          try {
+            const { data: fresh } = await c.from('profiles')
+              .select('*').eq('id', data.session.user.id).single();
+            if (fresh){ profile = fresh; await DB.set('profile', fresh); }
+          } catch(e){}
         }
       } catch(e){ /* offline or unreachable — keep the cached profile */ }
     }
@@ -308,7 +316,12 @@ const CLOUD = (() => {
 
   const me = () => profile;
   const isSuper = () => !!profile && profile.role === 'superuser';
-  const canMakeProjects = () => !!profile && ['superuser','manager'].includes(profile.role);
+  const isClientAdmin = () => !!profile && profile.role === 'client_admin' && !!myClient();
+  /* The company this person belongs to, or null for WRM staff. Superusers and
+     WRM managers are not tied to one client. */
+  const myClient = () => (profile && (profile.client || '').trim()) || null;
+  const canManagePeople = () => isSuper() || isClientAdmin();
+  const canMakeProjects = () => !!profile && ['superuser','manager','client_admin'].includes(profile.role);
 
   /* --- projects ----------------------------------------------------------- */
   async function pullProjects(){
@@ -570,8 +583,14 @@ const CLOUD = (() => {
     return data;
   }
 
-  const createUser  = (userId, password, fullName, email, role, sendWelcome) =>
-    callAdmin({ action:'create', userId, password, fullName, email, role, sendWelcome:!!sendWelcome });
+  /* A client admin's new people always join the client admin's company; the
+     function enforces that whatever is sent here. */
+  const createUser  = (userId, password, fullName, email, role, sendWelcome, company, allSites) =>
+    callAdmin({ action:'create', userId, password, fullName, email, role, client: company || null,
+                allSites: !!allSites, sendWelcome:!!sendWelcome });
+  /* Name, email, role, active and (superusers only) company. Goes through the
+     function because only superusers may write profiles directly. */
+  const updateUser  = (id, fields) => callAdmin(Object.assign({ action:'update', id }, fields));
   /* A superuser can reset somebody to a temporary password but cannot read the
      one they are using — the function only writes. Resetting also clears the
      pw_set_at mark, so the person is made to choose again. */
@@ -705,6 +724,15 @@ const CLOUD = (() => {
       );
     if (error) throw error;
   }
+  /* Which sites one person has been given, for the Access ticks on their
+     account. Only shows shares on sites the caller can see. */
+  async function listUserShares(userId){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('project_shares')
+      .select('project_id').eq('user_id', userId);
+    if (error) throw error;
+    return (data || []).map(r => r.project_id);
+  }
   async function unshare(projectId, userId){
     const c = client(); if (!c) throw new Error('offline');
     const { error } = await c.from('project_shares')
@@ -781,14 +809,14 @@ const CLOUD = (() => {
     client, emailFor, validId,
     pwProblem, suggestPassword, needsPassword, changePassword,
     setDevicePin, hasDevicePin, clearDevicePin, checkDevicePin, validPin,
-    signIn, signOut, restore, me, isSuper, canMakeProjects,
+    signIn, signOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects,
     pullProjects, saveProject, pushRecord, pullRecords, flush,
     startLive, stopLive,
-    listUsers, saveProfile, createUser, setPassword, setActive,
+    listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
     listPlans, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
-    listShares, share, unshare,
+    listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,
     listInvites, createInvite, updateInvite, makeToken,
     // The manual induction fallback posts to the same public endpoint a
