@@ -1023,7 +1023,7 @@ function shell(inner){
     <div class="hd">
       <button class="brand" onclick="goHome()" aria-label="Dashboard">
         <span class="mark">${logo("#FFD400","#14171A",17,34)}</span>
-        <h1>SiteCheck<small>CLOUD · WRM</small></h1>
+        <h1>SiteCheck<small>BY WRM</small></h1>
       </button>
       <span class="tagline"><i></i>${STRAPLINE_HOME}</span>
       <div class="right" style="flex:0 0 auto">
@@ -1087,7 +1087,7 @@ function viewLogin(){
   return `<div class="tape"></div><div class="lockwrap"><div class="login">
     <div class="mark">${logo("#FFD400","#14171A",16,30)}</div>
     <h2>SiteCheck</h2>
-    <p class="by">cloud &middot; by <b>WRM</b></p>
+    <p class="by">by <b>WRM</b></p>
     <p class="strap">${STRAPLINE}</p>
 
     <label class="uid">User ID</label>
@@ -1316,7 +1316,7 @@ function viewSetPw(){
   return `<div class="tape"></div><div class="lockwrap"><div class="login">
     <div class="mark">${logo("#FFD400","#14171A",16,30)}</div>
     <h2>Choose a password</h2>
-    <p class="by">cloud &middot; by <b>WRM</b></p>
+    <p class="by">by <b>WRM</b></p>
 
     <div class="pwwhy"><b>${esc(who)}</b>
       The password you signed in with was a temporary one, and whoever set your
@@ -3145,7 +3145,7 @@ function viewUsers(){
   return crumb('Projects',"go('projects')",'People') + `<main>
     <div class="banner"><b>Accounts</b>
       Add someone here and they can sign in straight away with the User ID and temporary password you set.
-      Share a project with them and it appears on their device.${sup ? '' : `
+      Assign them sites under Access and those sites appear on their device.${sup ? '' : `
       <br><br>You can add site users and managers for ${esc(CLOUD.myClient()||'your company')}.
       Ask WRM if you need another client admin.`}</div>
     <div class="eyebrow">Accounts &middot; ${(state.users||[]).length}</div>
@@ -3391,9 +3391,9 @@ function userForm(u){
     <div class="q"><label class="qt">Role</label>
       <select id="u_role" onchange="refreshAccess()">
         ${(CLOUD.isSuper() ? ['site','manager','client_admin','superuser'] : ['site','manager']).map(r=>`<option value="${r}"${u&&u.role===r?' selected':''}>${
-          r==='site'?'Site user — records on sites shared with them'
-          : r==='manager'?'Manager — creates sites and shares them, sees accident reports'
-          : r==='client_admin'?'Client admin — all their company\'s sites, adds their own people'
+          r==='site'?'Site user — fills in forms on sites assigned to them'
+          : r==='manager'?'Manager — sees everything on their sites, including accident reports'
+          : r==='client_admin'?'Client admin — every site of their company, adds their own people'
           : 'WRM superuser — everything, every client'}</option>`).join('')}
       </select>
       <p class="guide"><a href="#" onclick="event.preventDefault();openRolesGuide()">What each role can see and do</a></p></div>
@@ -3524,17 +3524,24 @@ async function applyAccess(personId, role){
 }
 
 function openRolesGuide(){
+  // Lowest tier first. Each tier can do everything the one above it can,
+  // on the sites it has, plus more.
   openSheet('What each role can do', `
-    <p class="sheetnote"><b>Site user</b> — sees only the sites shared with them. Fills in forms and
-      uploads documents there. Sees accident reports they filed themselves, not other people's.</p>
-    <p class="sheetnote"><b>Manager</b> — creates sites for their company (within its allowance) and shares
-      them. Sees everything on the sites they created or that are shared with them, including accident reports.</p>
-    <p class="sheetnote"><b>Client admin</b> — sees and manages every site belonging to their company,
-      including accident reports. Adds, edits and deactivates their company's site users and managers.</p>
+    <p class="sheetnote">Each role can do everything the one before it can, plus more. People only ever
+      see their own company's sites.</p>
+    <p class="sheetnote"><b>1. Site user</b> — works on the sites they've been assigned to by a manager,
+      client admin or WRM. Fills in forms and uploads documents, and can see the site's forms so they can
+      check permits and inspections. Other people's accident reports stay hidden from them.</p>
+    <p class="sheetnote"><b>2. Manager</b> — sees everything on the sites they manage (ones they created or
+      have been assigned to), including every accident report filed there. Nobody has to send it to them;
+      anything filled in on their site appears automatically. Can create new sites for their company
+      (within its allowance) and assign people to their sites.</p>
+    <p class="sheetnote"><b>3. Client admin</b> — everything a manager can do, on every site belonging to
+      their company. Adds, edits and switches off their company's site users and managers, and chooses
+      which sites each one works on.</p>
     <p class="sheetnote"><b>WRM superuser</b> — WRM staff only. Every client, every site, every person.</p>
-    <p class="sheetnote"><b>Which sites</b> — site users and managers only see the sites ticked under Access
+    <p class="sheetnote"><b>Which sites</b> — site users and managers work on the sites ticked under Access
       on their account, or every site of their company if "All sites" is ticked (new sites included).</p>
-    <p class="sheetnote">Nobody outside WRM can see another company's sites, records or people.</p>
     <button class="btn go" onclick="closeSheet()">Got it</button>`);
 }
 
