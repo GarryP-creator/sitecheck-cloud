@@ -113,7 +113,16 @@ header.app{background:var(--ink);color:#fff}
   .who{padding:7px 8px}
   .acctmenu{left:10px;right:10px;top:52px;min-width:0}
 }
-@media (max-width:560px){ .who{display:none} .syncbtn .netlabel{display:none} }
+/* On a phone the name would crowd the header, but the menu behind it holds
+   People, Clients, Reminders and the version, so it must never disappear:
+   the name gives way to a person icon instead. */
+.who .whoico{display:none}
+@media (max-width:560px){
+  .who .whoname, .who .whocaret{display:none}
+  .who .whoico{display:block}
+  .who{padding:7px 9px}
+  .syncbtn .netlabel{display:none}
+}
 .uid{display:block;text-align:left;font-size:10px;font-weight:800;letter-spacing:.2em;
   text-transform:uppercase;color:#8D939A;margin:0 0 6px}
 .lockmsg{text-align:center;color:var(--stop);font-size:12px;font-weight:700;margin:0 0 14px}
@@ -1049,9 +1058,12 @@ function shell(inner){
           <span class="dot" id="netdot"></span>
           <span class="netlabel" id="netlabel">Synced</span>
         </button>
-        ${state.profile ? `<button class="who" onclick="toggleAccount(event)" aria-haspopup="true">
-            ${esc(state.profile.user_id)}
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>
+        ${state.profile ? `<button class="who" onclick="toggleAccount(event)" aria-haspopup="true"
+            aria-label="Account menu for ${esc(state.profile.user_id)}" title="Account menu">
+            <svg class="whoico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+            <span class="whoname">${esc(state.profile.user_id)}</span>
+            <svg class="whocaret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>
           </button>` : ''}
         <button class="lockbtn" onclick="lockNow()"
           aria-label="${state.hasPin ? 'Lock' : 'Sign out'}">
@@ -3282,7 +3294,7 @@ function toggleAccount(ev){
       <button role="menuitem" onclick="closeAccount();go('projects')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M3 21h18M5 21V8l7-5 7 5v13"/></svg>
-        Switch project</button>
+        Switch site</button>
       <button role="menuitem" onclick="closeAccount();syncNow(false, true)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/>
@@ -5655,7 +5667,7 @@ function viewSite(){
   </main>
   <div class="actionbar"><div class="inner">
     <button class="btn go" onclick="saveSite()">${isNew?'Create project':'Save site details'}</button>
-    ${isNew?'':`<button class="btn ghost" onclick="go('projects')">Switch project</button>`}
+    ${isNew?'':`<button class="btn ghost" onclick="go('projects')">Switch site</button>`}
   </div></div>`;
 }
 async function saveSite(){
