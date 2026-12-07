@@ -1887,11 +1887,12 @@ const PLAN_TIERS = [['Starter', 1], ['Standard', 5], ['Multi-site', 15], ['Enter
 
 async function openPlans(){
   try { state.plans = await CLOUD.listPlans(); } catch(e){}
+  try { state.planNotes = await CLOUD.listNotes(); } catch(e){ state.planNotes = []; }
   const list = companyList();
   state.planList = list;
   openSheet('Clients and allowances', `
-    <p class="sheetnote">How many live sites each client can run at once. Finished sites don't count.
-      Clients see only their own allowance.</p>
+    <p class="sheetnote">Each client's details and how many live sites they can run at once. Finished
+      sites don't count. Clients see only their own; WRM notes are never shown to them.</p>
     <button class="btn go" onclick="editPlan(-1)">+ Add a client</button>
     ${list.length ? list.map((c, i) => {
       const lim = c.plan ? Number(c.plan.site_limit) : null;
@@ -1900,11 +1901,13 @@ async function openPlans(){
         <span class="code">${lim == null ? '—' : c.live + '/' + lim}</span>
         <span class="txt"><b>${esc(c.name)}</b>
           <small>${c.plan ? esc(c.plan.plan_name || 'Custom') + ' · ' + lim + ' site' + (lim === 1 ? '' : 's') : 'No allowance set — not limited'}${
-            c.sites > c.live ? ' · ' + (c.sites - c.live) + ' finished' : ''}${c.plan && c.plan.note ? ' · ' + esc(c.plan.note) : ''}</small></span>
+            c.sites > c.live ? ' · ' + (c.sites - c.live) + ' finished' : ''}${c.plan && c.plan.postcode ? ' · ' + esc(c.plan.postcode) : ''}${planNote(c.name) ? ' · ' + esc(planNote(c.name)) : ''}</small></span>
         ${!c.plan ? '<span class="pill stop">SET ONE</span>' : full ? '<span class="pill stop">FULL</span>' : '<span class="pill go">' + (lim - c.live) + ' FREE</span>'}
       </button>`;
     }).join('') : '<div class="empty"><b>No clients yet</b></div>'}`);
 }
+
+const planNote = name => ((state.planNotes || []).find(n => (n.client || '').trim() === name) || {}).note || '';
 
 function editPlan(i){
   const c = i >= 0 ? state.planList[i] : null;
@@ -1924,8 +1927,14 @@ function editPlan(i){
       </select></div>
     <div class="q"><label class="qt">Live sites allowed</label>
       <input type="number" id="pl_limit" min="0" max="500" value="${cur}"></div>
-    <div class="q"><label class="qt">Note for WRM <small>(the client can see their own)</small></label>
-      <input type="text" id="pl_note" value="${esc(pl.note || '')}" placeholder="e.g. PO 4471, renews March"></div>
+    <div class="q"><label class="qt">Registered address</label>
+      <p class="guide">The address they gave WRM, for our records. Their sites keep their own addresses.</p>
+      <textarea id="pl_addr" rows="3" placeholder="Unit 4, Mill Lane, Hinckley">${esc(pl.address || '')}</textarea></div>
+    <div class="q"><label class="qt">Postcode</label>
+      <input type="text" id="pl_pc" value="${esc(pl.postcode || '')}" placeholder="LE10 1AA" style="text-transform:uppercase"></div>
+    <div class="q"><label class="qt">WRM notes</label>
+      <p class="guide">Only WRM sees these, never the client. PO number, renewal date, who to invoice.</p>
+      <input type="text" id="pl_note" value="${esc(c ? planNote(c.name) : '')}" placeholder="e.g. PO 4471, renews March"></div>
     ${c && c.plan && c.live > cur ? `<p class="sheetnote">They have more live sites than this. Nothing closes; they just can't open another until they're under it.</p>` : ''}
     <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>`);
 }
@@ -1945,7 +1954,10 @@ async function savePlanForm(){
   if (isNaN(limit) || limit < 0 || limit > 500){ toast('Enter a number of sites from 0 to 500'); return; }
   const btn = document.getElementById('pl_save'); if (btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
-    await CLOUD.savePlan({ client: name, site_limit: limit, plan_name: v('pl_tier') || null, note: v('pl_note').trim() || null });
+    await CLOUD.savePlan({ client: name, site_limit: limit, plan_name: v('pl_tier') || null,
+      address: v('pl_addr').trim() || null,
+      postcode: v('pl_pc').trim().toUpperCase().replace(/\s+/g, ' ') || null,
+      note: v('pl_note').trim() || null });
     closeSheet(); toast(name + ' saved'); await openPlans(); render();
   } catch(e){
     toast(String(e.message || e).slice(0, 110));
@@ -3915,7 +3927,8 @@ function viewVisitors(){
         return `<button class="row" onclick="inviteMenu('${i.id}')">
           <span class="code">${i.tasks && i.tasks.includes('rams') ? 'RAMS' : 'IND'}</span>
           <span class="txt"><b>${esc(i.person_name)}</b>
-            <small>${esc(i.person_email||'no email')} &middot; expires ${new Date(i.expires_at).toLocaleDateString('en-GB')}</small></span>
+            <small>${esc(i.person_email||'no email')}${i.emailed_at && !i.used_at
+              ? ' &middot; emailed ' + new Date(i.emailed_at).toLocaleDateString('en-GB', {day:'numeric', month:'short'}) : ''} &middot; expires ${new Date(i.expires_at).toLocaleDateString('en-GB')}</small></span>
           <span class="pill ${st.c}">${st.l}</span>
         </button>`;
       }).join('') || '<div class="empty"><b>Nobody invited yet</b></div>'}
@@ -4029,8 +4042,11 @@ function personForm(contractorId){
     <div class="q"><label class="qt">Their name</label>
       <input type="text" id="p_name" placeholder="Dave Whitfield"></div>
     <div class="q"><label class="qt">Their email (optional)</label>
-      <p class="guide">Only needed if you want to email the link. You can copy it instead.</p>
-      <input type="text" id="p_email" placeholder="dave@acme.co.uk"></div>
+      <p class="guide">Add it and SiteCheck emails them the link, from SiteCheck with replies coming to you.
+        Leave it blank to copy the link or show a QR code instead.</p>
+      <input type="text" id="p_email" placeholder="dave@acme.co.uk">
+      <label class="pick" style="margin-top:8px"><input type="checkbox" id="p_send" checked>
+        <span class="txt"><b>Email the link to them now</b></span></label></div>
 
     ${c.rams_required ? `<div class="q"><label class="qt">Is this their responsible person?</label>
       <p class="guide">Only one person per contractor needs to send the RAMS in. Tick this for
@@ -4065,7 +4081,11 @@ async function savePerson(contractorId){
       person_name: name, person_email: v('p_email').trim() || null,
       tasks, expires_at: expires.toISOString(),
     });
-    closeSheet(); await openVisitors(); showLink(inv.id);
+    const email = v('p_email').trim();
+    const wantSend = !!(document.getElementById('p_send') || {}).checked;
+    closeSheet(); await openVisitors();
+    if (email && wantSend) await emailInvite(inv.id, true);
+    showLink(inv.id);
   } catch(e){
     toast(String(e.message||e).slice(0,110));
     if (btn){ btn.disabled = false; btn.textContent = 'Create the link'; }
@@ -4336,8 +4356,26 @@ function inviteMenu(id){
       ? `<p class="sheetnote">Completed ${new Date(i.used_at).toLocaleString('en-GB')}.
            The record is in this project and cannot be changed.</p>
          ${i.record_id ? `<button class="btn primary" onclick="closeSheet();openRecordById('${i.record_id}')">See the record</button>` : ''}`
-      : `<button class="btn go" onclick="showLink('${i.id}')">Copy link or show QR code</button>
+      : `${i.person_email && st.l !== 'EXPIRED' && !i.revoked_at
+           ? `<button class="btn go" onclick="emailInvite('${i.id}')">${i.emailed_at ? 'Email the link again' : 'Email the link'} to ${esc(i.person_email)}</button>
+              ${i.emailed_at ? `<p class="sheetnote">Last emailed ${new Date(i.emailed_at).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})}.</p>` : ''}` : ''}
+         <button class="btn ${i.person_email ? 'ghost' : 'go'}" onclick="showLink('${i.id}')">Copy link or show QR code</button>
          <button class="btn ghost" onclick="revokeInvite('${i.id}')">Withdraw this link</button>`}`);
+}
+
+/* Sends the induction link by email. quiet: called straight after making
+   the link, where the link sheet opens next anyway, so only say how it went. */
+async function emailInvite(id, quiet){
+  const i = (state.invites||[]).find(x => x.id === id); if (!i) return;
+  if (!quiet) toast('Sending…');
+  try {
+    const res = await CLOUD.sendInvite(id);
+    i.emailed_at = (res && res.emailed_at) || new Date().toISOString();
+    toast('Emailed to ' + ((res && res.to) || i.person_email));
+    if (!quiet){ closeSheet(); await openVisitors(); }
+  } catch(e){
+    toast((quiet ? 'Link made, but the email did not send: ' : 'Not sent: ') + String(e.message || e).slice(0, 110));
+  }
 }
 
 function showLink(id){

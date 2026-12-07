@@ -408,11 +408,21 @@ const CLOUD = (() => {
   async function savePlan(plan){
     const c = client(); if (!c) throw new Error('You need a connection for this');
     const row = { client: String(plan.client || '').trim(), site_limit: Number(plan.site_limit),
-                  plan_name: plan.plan_name || null, note: plan.note || null,
+                  plan_name: plan.plan_name || null,
+                  address: plan.address || null, postcode: plan.postcode || null,
                   updated_at: new Date().toISOString() };
     const { error } = await c.from('client_plans').upsert(row);
     if (error) throw error;
+    // WRM's own note lives apart, where only superusers can read it.
+    const n = await c.from('client_notes').upsert({ client: row.client, note: plan.note || null,
+                                                   updated_at: row.updated_at });
+    if (n.error) throw n.error;
     return row;
+  }
+  async function listNotes(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('client_notes').select('*');
+    return error ? [] : (data || []);
   }
   async function listPlans(){
     const c = client(); if (!c) return [];
@@ -750,6 +760,20 @@ const CLOUD = (() => {
     if (error) throw error;
     return (data || [])[0];
   }
+  /* Email a person their induction link. The function reads the invite as
+     this user, so it can only send what this user can see, and builds the
+     link itself from the invite. */
+  async function sendInvite(id){
+    const c = client(); if (!c) throw new Error('You need a connection');
+    const { data, error } = await c.functions.invoke('send-invite', { body: { inviteId: id } });
+    if (error){
+      let msg = error.message || 'Could not send';
+      try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch(e){}
+      throw new Error(msg);
+    }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
   async function updateInvite(id, patch){
     const c = client(); if (!c) throw new Error('You need a connection');
     const { error } = await c.from('invites').update(patch).eq('id', id);
@@ -865,11 +889,11 @@ const CLOUD = (() => {
     startLive, stopLive,
     listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
-    listPlans, savePlan, setProjectActive,
+    listPlans, savePlan, listNotes, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
     listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,
-    listInvites, createInvite, updateInvite, makeToken,
+    listInvites, createInvite, updateInvite, sendInvite, makeToken,
     // The manual induction fallback posts to the same public endpoint a
     // visitor's phone would, so one code path writes inductions rather than
     // two that can drift apart. The URL and the publishable key live in here,
