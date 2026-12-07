@@ -611,6 +611,53 @@ async function sendPhotoOnly(input){
   }
 }
 
+/* ---- the gate: already inducted? ------------------------------------------
+   Asked before anything else, so somebody who did their induction from an
+   emailed link (or at this gate before) is not made to do it all again.
+   It does not sign them in to the site; that is the attendance work still
+   to come. */
+function drawGateStart(){
+  const p = INFO.project;
+  $('#app').innerHTML = `
+    <div class="card"><b>${esc(p.name)}</b><br>
+      <small>${esc([p.ref, p.address].filter(Boolean).join(' · '))}</small></div>
+    <h2>Already done your induction for this site?</h2>
+    <div class="card">
+      <p class="guide">Enter the email your induction link was sent to, or the mobile number you
+        gave when you did it here.</p>
+      <input type="text" id="already" autocomplete="email" placeholder="Email or mobile number"
+             onkeydown="if(event.key==='Enter')checkAlready()">
+      <button class="btn go" id="alreadybtn" onclick="checkAlready()" style="margin-top:10px">Find my induction</button>
+      <div id="alreadymsg" style="padding-top:10px"></div>
+    </div>
+    <h2>First time on this site?</h2>
+    <div class="card">
+      <button class="btn ghost" onclick="startGateInduction()">Start my induction</button>
+    </div>
+    <p class="foot">SiteCheck &middot; WRM</p>`;
+}
+async function checkAlready(){
+  const who = (($('#already')||{}).value || '').trim();
+  const msg = $('#alreadymsg');
+  if (who.length < 5){ if (msg) msg.innerHTML = '<small>Enter your email or mobile number.</small>'; return; }
+  const btn = $('#alreadybtn'); if (btn){ btn.disabled = true; btn.textContent = 'Looking…'; }
+  try {
+    const r = await call('check', { who });
+    if (r && r.found){
+      const when = r.at ? new Date(r.at).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '';
+      stop('ok', 'Welcome back' + (r.firstName ? ', ' + r.firstName : ''),
+        'You are already inducted for ' + INFO.project.name + (when ? ' (since ' + when + ')' : '') +
+        '. There is nothing to fill in. Go and see the site manager before you start work.');
+      return;
+    }
+    if (msg) msg.innerHTML = '<small>We could not find an induction for this site with that. Check it and try again, or start your induction below.</small>';
+  } catch(e){
+    if (msg) msg.innerHTML = '<small>' + esc(e.message) + '</small>';
+  }
+  if (btn){ btn.disabled = false; btn.textContent = 'Find my induction'; }
+}
+function startGateInduction(){ it_prefill(); draw(); window.scrollTo(0, 0); }
+
 /* ---- start --------------------------------------------------------------- */
 (async function(){
   const q = new URLSearchParams(location.search);
@@ -644,6 +691,7 @@ async function sendPhotoOnly(input){
     drawPhotoOnly();
     return;
   }
+  if (GATE && INFO.tasks.includes('induction')){ drawGateStart(); return; }
   it_prefill();
   draw();
 })();
