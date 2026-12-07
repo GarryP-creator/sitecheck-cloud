@@ -419,6 +419,19 @@ const CLOUD = (() => {
     if (n.error) throw n.error;
     return row;
   }
+  /* For a new client's "Getting started" list: has an induction pack been
+     filed, has anyone else been added, has anyone been invited? Counts only,
+     and every one is limited by the person's own access rules. */
+  async function setupProgress(ids){
+    const c = client(); if (!c || !ids || !ids.length) return null;
+    const head = { count: 'exact', head: true };
+    const [d, p, i] = await Promise.all([
+      c.from('documents').select('id', head).in('project_id', ids).ilike('folder', '%induction%pack%'),
+      c.from('profiles').select('id', head),
+      c.from('invites').select('id', head).in('project_id', ids).or('kind.is.null,kind.neq.gate'),
+    ]);
+    return { pack: (d.count || 0) > 0, people: (p.count || 0) > 1, invites: (i.count || 0) > 0 };
+  }
   async function listNotes(){
     const c = client(); if (!c) return [];
     const { data, error } = await c.from('client_notes').select('*');
@@ -889,7 +902,7 @@ const CLOUD = (() => {
     startLive, stopLive,
     listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
-    listPlans, savePlan, listNotes, setProjectActive,
+    listPlans, savePlan, listNotes, setupProgress, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
     listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,

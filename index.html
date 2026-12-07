@@ -94,6 +94,14 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.gs{border:2px solid var(--ink);background:var(--paper,#fff);margin:0 0 16px}
+.gshd{display:flex;justify-content:space-between;align-items:center;background:var(--ink);color:var(--hivis);padding:10px 14px}
+.gshd span{font-family:var(--mono);font-size:11px;color:#fff}
+.gsrow{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 14px;cursor:pointer;font:inherit;color:inherit}
+.gsrow .txt{display:flex;flex-direction:column;gap:2px}.gsrow small{color:var(--ink-soft)}
+.gsn{flex:0 0 26px;height:26px;border-radius:50%;border:2px solid var(--ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.gsrow.done{opacity:.6}.gsrow.done .gsn{background:var(--go);border-color:var(--go);color:#fff}.gsrow.done b{text-decoration:line-through}
+.gshide{display:block;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px;font:inherit;font-size:12px;color:var(--ink-soft);cursor:pointer}
 .acctwho b{display:block;font-size:14px}
 .acctwho small{display:block;font-size:11px;color:var(--ink-soft);font-family:var(--mono);
   letter-spacing:.06em;text-transform:uppercase;margin-top:3px}
@@ -1938,6 +1946,15 @@ function editPlan(i){
     ${c && c.plan && c.live > cur ? `<p class="sheetnote">They have more live sites than this. Nothing closes; they just can't open another until they're under it.</p>` : ''}
     <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>`);
 }
+function addClientAdminFor(){
+  const name = state.newClientName; closeSheet();
+  state.accessDraft = new Set(); state.accessUser = null;
+  userForm(null);
+  const r = document.getElementById('u_role'), c = document.getElementById('u_client');
+  if (r) r.value = 'client_admin';
+  if (c) c.value = name;
+  refreshAccess();
+}
 function planTierChanged(){
   const o = document.getElementById('pl_tier').selectedOptions[0];
   const l = o && o.dataset.limit;
@@ -1954,11 +1971,23 @@ async function savePlanForm(){
   if (isNaN(limit) || limit < 0 || limit > 500){ toast('Enter a number of sites from 0 to 500'); return; }
   const btn = document.getElementById('pl_save'); if (btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
+    const isNewClient = !state.planEditing;
     await CLOUD.savePlan({ client: name, site_limit: limit, plan_name: v('pl_tier') || null,
       address: v('pl_addr').trim() || null,
       postcode: v('pl_pc').trim().toUpperCase().replace(/\s+/g, ' ') || null,
       note: v('pl_note').trim() || null });
-    closeSheet(); toast(name + ' saved'); await openPlans(); render();
+    closeSheet(); toast(name + ' saved');
+    if (isNewClient){
+      try { state.plans = await CLOUD.listPlans(); } catch(e){}
+      state.newClientName = name;
+      openSheet(name + ' added', `
+        <p class="sheetnote">Next, add the person at ${esc(name)} who will run SiteCheck for them: their
+          <b>client admin</b>. They'll get the welcome email, set up their sites and add their own people.</p>
+        <button class="btn go" onclick="addClientAdminFor()">Add their client admin now</button>
+        <button class="btn ghost" onclick="closeSheet();openPlans()">Later</button>`);
+      return;
+    }
+    await openPlans(); render();
   } catch(e){
     toast(String(e.message || e).slice(0, 110));
     if (btn){ btn.disabled = false; btn.textContent = 'Save'; }
@@ -2088,6 +2117,63 @@ function pickSiteAt(i){
   if (s) pickProject(s.p.id);
 }
 
+/* ---- getting started (new client admins) ----------------------------------
+   Five steps that take a new client from an empty account to a working site.
+   Each ticks itself off from what has actually been done, and tapping one
+   goes straight there. It goes away when all five are done, or when hidden. */
+async function loadSetup(force){
+  if (!CLOUD.isClientAdmin()) return;
+  if (state.gsLoading || (!force && state.gsAt && Date.now() - state.gsAt < 15000)) return;
+  state.gsLoading = true;
+  try {
+    state.gsHidden = !!(await get('gsHidden'));
+    state.gsGate = !!(await get('gsGate'));
+    const ids = liveSites(state.projects || []).map(p => p.id);
+    state.gs = ids.length ? (await CLOUD.setupProgress(ids)) : { pack:false, people:false, invites:false };
+    // someone already on the list counts even before this device knew
+    try { if (!state.gs.people){ const u = await CLOUD.listUsers(); state.gs.people = (u || []).length > 1; } } catch(e){}
+  } catch(e){ state.gs = state.gs || null; }
+  state.gsAt = Date.now(); state.gsLoading = false;
+  if (state.view === 'projects') render();
+}
+function setupSteps(){
+  const g = state.gs || {};
+  const hasSite = liveSites(state.projects || []).length > 0;
+  return [
+    { done: hasSite,       t: 'Set up your first site', s: 'Name, address and reference. Its gate QR code is made for you.', go: 'newProject()' },
+    { done: !!g.pack,      t: 'Upload your site induction pack', s: 'In Documents, in a folder called "Site Induction Pack". Everyone reads it before they sign.', go: "gsGo('docs')" },
+    { done: !!g.people,    t: 'Add your managers and site users', s: 'Choose which sites each one works on. They get a welcome email.', go: 'openUsers()' },
+    { done: !!g.invites,   t: 'Invite your contractors', s: 'Under Inductions & RAMS. SiteCheck emails each person their induction link.', go: "gsGo('visitors')" },
+    { done: !!state.gsGate,t: 'Print your gate QR code', s: 'For anyone who turns up without a link. Fix it to the site gate.', go: "gsGo('gate')" },
+  ];
+}
+function setupPanel(){
+  if (!CLOUD.isClientAdmin() || state.gsHidden) return '';
+  if (!state.gs){ loadSetup(); return ''; }
+  loadSetup();
+  const steps = setupSteps();
+  const left = steps.filter(x => !x.done).length;
+  if (!left) return '';
+  return `<div class="gs">
+    <div class="gshd"><b>Getting started</b><span>${steps.length - left} of ${steps.length} done</span></div>
+    ${steps.map((x, i) => `<button class="gsrow ${x.done ? 'done' : ''}" onclick="${x.go}">
+        <span class="gsn">${x.done ? '&#10003;' : i + 1}</span>
+        <span class="txt"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></button>`).join('')}
+    <button class="gshide" onclick="hideSetup()">Hide this list</button>
+  </div>`;
+}
+async function hideSetup(){ state.gsHidden = true; await set('gsHidden', true); render(); }
+async function gsGo(where){
+  const site = state.site && state.site.active !== false ? state.site : liveSites(state.projects || [])[0];
+  if (!site){ toast('Set up your first site first'); return; }
+  state.site = site; await set('current', site.id);
+  if (where === 'docs') return openDocs();
+  await openVisitors();
+  if (where === 'gate'){
+    if (gateCode()) showGate(); else toast('Open Inductions & RAMS to make the gate code');
+  }
+}
+
 function viewProjects(){
   const mine = state.projects || [];
   const clients = clientList();
@@ -2095,11 +2181,11 @@ function viewProjects(){
 
   if (!mine.length){
     return `<main>
-      <div class="banner"><b>No projects yet</b>
+      ${setupPanel() || `<div class="banner"><b>No sites yet</b>
         ${CLOUD.canMakeProjects()
           ? 'Set one up and every form you fill in will carry its details.'
-          : 'Nothing has been shared with you yet. Ask a manager to share a project.'}</div>
-      ${CLOUD.canMakeProjects() ? `<button class="btn primary" onclick="newProject()">+ New project</button>` : ''}
+          : 'Nothing has been shared with you yet. Ask a manager to share a site with you.'}</div>`}
+      ${CLOUD.canMakeProjects() ? `<button class="btn primary" onclick="newProject()">+ New site</button>` : ''}
       <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>
     </main>`;
   }
@@ -2115,6 +2201,7 @@ function viewProjects(){
     stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>`;
 
   return `<main class="wide">
+    ${setupPanel()}
     <div class="scope">
       ${clients.length > 1
         ? `<button class="who" onclick="openClients()" title="Pick a client to look at">
@@ -4140,6 +4227,7 @@ async function makeGateCode(){
 
 function showGate(){
   const g = gateCode(); if (!g) return;
+  if (!state.gsGate){ state.gsGate = true; set('gsGate', true); }
   const url = inviteLink(g.token);
   openSheet('Gate code', `
     <p class="sheetnote">Print this and fix it to the gate. Anyone who scans it
