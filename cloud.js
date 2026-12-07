@@ -272,6 +272,24 @@ const CLOUD = (() => {
     await DB.set('pwOk', true);
   }
 
+  /* Is this device still properly signed in? False when the sign-in has
+     expired or the account behind it no longer exists, which is when every
+     request goes up as an anonymous visitor and is refused. A dropped
+     connection answers true: that is not a reason to sign anyone out. */
+  async function sessionOk(){
+    const c = client(); if (!c) return false;
+    try {
+      const { data, error } = await c.auth.getUser();
+      if (error && /fetch|network|failed to/i.test(String(error.message || ''))) return true;
+      return !error && !!(data && data.user);
+    } catch(e){ return true; }
+  }
+  // "permission denied for table" means the request had no signed-in user at
+  // all (row rules give a different message), as does an expired token.
+  const looksSignedOut = e => !!e && (e.code === 'PGRST301' || e.status === 401
+    || (e.code === '42501' && /permission denied for table/i.test(String(e.message || '')))
+    || /jwt/i.test(String(e.message || '')));
+
   async function signOut(){
     stopLive();
     profile = null;
@@ -359,14 +377,43 @@ const CLOUD = (() => {
     };
     const c = client();
     if (!c || !navigator.onLine){ await DB.queue({ kind:'project', row }); return { queued:true }; }
-    const { error } = await c.from('projects').upsert(row);
+    const { error } = await writeProject(c, row, !!p.ownerId);
+    // Over the client's allowance is a firm no, not a connection problem:
+    // queueing it would only retry the refusal for ever.
+    if (error && isAllowanceRefusal(error)) return { queued:false, refused:true, error };
     if (error){ await DB.queue({ kind:'project', row }); return { queued:true, error }; }
     return { queued:false };
   }
 
+  /* An existing site is saved as an update and a new one as an insert. An
+     upsert looks the same but is checked against the insert rules too, and
+     those only let the owner create a site, so anyone else's edit (a client
+     admin tidying a company site, a manager on a shared one) was refused and
+     sat in the queue. keepOwner false leaves the owner as it is. */
+  async function writeProject(c, row, keepOwner){
+    const upd = Object.assign({}, row);
+    if (!keepOwner) delete upd.owner_id;
+    const u = await c.from('projects').update(upd).eq('id', row.id).select('id');
+    if (u.error) return { error: u.error };
+    if (u.data && u.data.length) return { error: null };
+    const ins = await c.from('projects').insert(row);
+    return { error: ins.error };
+  }
+  const isAllowanceRefusal = e => /at its limit of/i.test(String((e && e.message) || ''));
+
   /* --- what each client is allowed ----------------------------------------
      Set by WRM and read-only to everyone else: the table has a select policy
      and nothing more, so an upsert from here would simply be refused. */
+  /* WRM only: the database refuses anyone else. */
+  async function savePlan(plan){
+    const c = client(); if (!c) throw new Error('You need a connection for this');
+    const row = { client: String(plan.client || '').trim(), site_limit: Number(plan.site_limit),
+                  plan_name: plan.plan_name || null, note: plan.note || null,
+                  updated_at: new Date().toISOString() };
+    const { error } = await c.from('client_plans').upsert(row);
+    if (error) throw error;
+    return row;
+  }
   async function listPlans(){
     const c = client(); if (!c) return [];
     const { data, error } = await c.from('client_plans').select('*');
@@ -507,7 +554,11 @@ const CLOUD = (() => {
     for (const j of jobs){
       try {
         let error = null;
-        if (j.kind === 'project'){ ({ error } = await c.from('projects').upsert(j.row)); }
+        if (j.kind === 'project'){
+          ({ error } = await writeProject(c, j.row, true));
+          // Refused for being over the allowance: retrying will never work.
+          if (error && isAllowanceRefusal(error)){ console.warn('site dropped from queue:', error.message); error = null; }
+        }
         if (j.kind === 'record'){
           ({ error } = await c.from('records').insert(j.row));
           if (error && error.code === '23505') error = null;   // already up there
@@ -809,12 +860,12 @@ const CLOUD = (() => {
     client, emailFor, validId,
     pwProblem, suggestPassword, needsPassword, changePassword,
     setDevicePin, hasDevicePin, clearDevicePin, checkDevicePin, validPin,
-    signIn, signOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects,
+    signIn, signOut, sessionOk, looksSignedOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects,
     pullProjects, saveProject, pushRecord, pullRecords, flush,
     startLive, stopLive,
     listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
-    listPlans, setProjectActive,
+    listPlans, savePlan, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
     listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,

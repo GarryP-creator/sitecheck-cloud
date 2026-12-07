@@ -965,6 +965,16 @@ async function syncNow(quiet, full){
     await set('lastSync', state.lastSync);
   } catch(e){
     console.warn('sync failed:', e.message || e);
+    // The sign-in on this device has ended (expired, or the account was
+    // removed). Retrying every minute would only be refused every minute, so
+    // go back to the sign-in screen. Anything not yet sent stays on the
+    // device and goes up after signing in.
+    if (CLOUD.looksSignedOut(e) && !(await CLOUD.sessionOk())){
+      state.syncing = false;
+      toast('Your sign-in has ended. Please sign in again.');
+      await lock();
+      return;
+    }
     if (!quiet) toast('Could not sync — will try again');
   }
   state.pendingCount = (await DB.pending()).length;
@@ -1855,6 +1865,94 @@ function setClientAt(i){
 }
 function setClient(name){ state.client = name || null; closeSheet(); state.view = 'projects'; render(); }
 
+/* ---- clients and their allowances (WRM only) ---------------------------
+   A client exists once WRM gives it an allowance here, before it has any
+   sites, so its client admin can be added straight away. Clients that have
+   sites but no allowance yet are listed too, flagged, because nothing limits
+   them until one is set. The names must match exactly what is on their sites
+   and people, so an existing client's name is fixed here. */
+function companyList(){
+  const m = new Map();
+  (state.plans || []).forEach(pl => {
+    const n = (pl.client || '').trim(); if (n) m.set(n, { name: n, plan: pl, sites: 0, live: 0 });
+  });
+  (state.projects || []).forEach(p => {
+    const n = clientOf(p); if (!n) return;
+    if (!m.has(n)) m.set(n, { name: n, plan: null, sites: 0, live: 0 });
+    const e = m.get(n); e.sites++; if (p.active !== false) e.live++;
+  });
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+const PLAN_TIERS = [['Starter', 1], ['Standard', 5], ['Multi-site', 15], ['Enterprise', null]];
+
+async function openPlans(){
+  try { state.plans = await CLOUD.listPlans(); } catch(e){}
+  const list = companyList();
+  state.planList = list;
+  openSheet('Clients and allowances', `
+    <p class="sheetnote">How many live sites each client can run at once. Finished sites don't count.
+      Clients see only their own allowance.</p>
+    <button class="btn go" onclick="editPlan(-1)">+ Add a client</button>
+    ${list.length ? list.map((c, i) => {
+      const lim = c.plan ? Number(c.plan.site_limit) : null;
+      const full = lim != null && c.live >= lim;
+      return `<button class="row" onclick="editPlan(${i})">
+        <span class="code">${lim == null ? '—' : c.live + '/' + lim}</span>
+        <span class="txt"><b>${esc(c.name)}</b>
+          <small>${c.plan ? esc(c.plan.plan_name || 'Custom') + ' · ' + lim + ' site' + (lim === 1 ? '' : 's') : 'No allowance set — not limited'}${
+            c.sites > c.live ? ' · ' + (c.sites - c.live) + ' finished' : ''}${c.plan && c.plan.note ? ' · ' + esc(c.plan.note) : ''}</small></span>
+        ${!c.plan ? '<span class="pill stop">SET ONE</span>' : full ? '<span class="pill stop">FULL</span>' : '<span class="pill go">' + (lim - c.live) + ' FREE</span>'}
+      </button>`;
+    }).join('') : '<div class="empty"><b>No clients yet</b></div>'}`);
+}
+
+function editPlan(i){
+  const c = i >= 0 ? state.planList[i] : null;
+  const pl = (c && c.plan) || {};
+  const cur = pl.site_limit != null ? Number(pl.site_limit) : 5;
+  const tier = pl.plan_name || (c ? '' : 'Standard');
+  state.planEditing = c ? c.name : null;
+  openSheet(c ? c.name : 'Add a client', `
+    ${c ? `<p class="sheetnote">${c.live} live site${c.live === 1 ? '' : 's'}${c.sites > c.live ? ', ' + (c.sites - c.live) + ' finished' : ''}.</p>`
+        : `<div class="q"><label class="qt">Client name</label>
+             <p class="guide">As it should appear everywhere, e.g. "Mardale Build Ltd". It can't be changed here later.</p>
+             <input type="text" id="pl_name" placeholder="Company name"></div>`}
+    <div class="q"><label class="qt">Plan</label>
+      <select id="pl_tier" onchange="planTierChanged()">
+        ${PLAN_TIERS.map(([n, l]) => `<option value="${n}" data-limit="${l == null ? '' : l}"${n === tier ? ' selected' : ''}>${n}${l == null ? ' (set the number)' : ' — ' + l + ' site' + (l === 1 ? '' : 's')}</option>`).join('')}
+        ${tier && !PLAN_TIERS.some(t => t[0] === tier) ? `<option value="${esc(tier)}" selected>${esc(tier)}</option>` : ''}
+      </select></div>
+    <div class="q"><label class="qt">Live sites allowed</label>
+      <input type="number" id="pl_limit" min="0" max="500" value="${cur}"></div>
+    <div class="q"><label class="qt">Note for WRM <small>(the client can see their own)</small></label>
+      <input type="text" id="pl_note" value="${esc(pl.note || '')}" placeholder="e.g. PO 4471, renews March"></div>
+    ${c && c.plan && c.live > cur ? `<p class="sheetnote">They have more live sites than this. Nothing closes; they just can't open another until they're under it.</p>` : ''}
+    <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>`);
+}
+function planTierChanged(){
+  const o = document.getElementById('pl_tier').selectedOptions[0];
+  const l = o && o.dataset.limit;
+  if (l) document.getElementById('pl_limit').value = l;
+}
+async function savePlanForm(){
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const name = state.planEditing || v('pl_name').trim().replace(/\s+/g, ' ');
+  if (!name){ toast('Enter the client name'); return; }
+  if (!state.planEditing && companyList().some(c => c.name.toLowerCase() === name.toLowerCase())){
+    toast('There is already a client called that'); return;
+  }
+  const limit = parseInt(v('pl_limit'), 10);
+  if (isNaN(limit) || limit < 0 || limit > 500){ toast('Enter a number of sites from 0 to 500'); return; }
+  const btn = document.getElementById('pl_save'); if (btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    await CLOUD.savePlan({ client: name, site_limit: limit, plan_name: v('pl_tier') || null, note: v('pl_note').trim() || null });
+    closeSheet(); toast(name + ' saved'); await openPlans(); render();
+  } catch(e){
+    toast(String(e.message || e).slice(0, 110));
+    if (btn){ btn.disabled = false; btn.textContent = 'Save'; }
+  }
+}
+
 
 /* ---- the site allowance -------------------------------------------------
    A client pays for so many sites at a time. A finished site keeps all its
@@ -1868,7 +1966,8 @@ const doneSites = list => (list || []).filter(p => p.active === false);
 
 // A superuser looking at every client has no single allowance to show.
 function allowanceFor(client){
-  const named = client || (clientList().length === 1 ? clientList()[0][0] : null);
+  const named = client || (CLOUD.myClient && CLOUD.myClient())
+    || (clientList().length === 1 ? clientList()[0][0] : null);
   if (!named) return null;
   const plan = (state.plans || []).find(x => (x.client || '').trim() === named);
   const mine = (state.projects || []).filter(p => clientOf(p) === named);
@@ -3073,6 +3172,10 @@ function toggleAccount(ev){
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
         Reminders</button>` : ''}
+      ${CLOUD.isSuper() ? `<button role="menuitem" onclick="closeAccount();openPlans()">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M3 21h18M6 21V7h12v14M9 11h2M13 11h2M9 15h2M13 15h2M10 3h4v4"/></svg>
+        Clients and allowances</button>` : ''}
       ${CLOUD.canManagePeople() ? `<button role="menuitem" onclick="closeAccount();openUsers()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/></svg>
@@ -3431,11 +3534,11 @@ function userCompanyField(u){
       <p class="guide">${esc(CLOUD.myClient() || '')} — everyone you add joins your company.</p></div>`;
   }
   const current = companyOf(u);
-  const names = clientList().map(c => c[0]);
+  const names = companyList().map(c => c.name);
   if (current && !names.includes(current)) names.unshift(current);
   return `<div class="q"><label class="qt">Company</label>
     <p class="guide">Blank for WRM staff. A client admin must have one; a superuser must not.
-      A client only appears here once they have at least one site.</p>
+      Add a new client under Clients and allowances first.</p>
     <select id="u_client" onchange="refreshAccess()">
       <option value=""${current?'':' selected'}>WRM staff (no client)</option>
       ${names.map(n => `<option value="${esc(n)}"${n===current?' selected':''}>${esc(n)}</option>`).join('')}
@@ -5456,8 +5559,10 @@ async function saveSite(){
   if (state.editing === 'new'){
     const a = allowanceFor(vals.client || state.client);
     if (a && a.full){
-      toast(a.client + ' is already using all ' + a.limit + ' of their sites');
-      return;
+      // WRM can go over on purpose (a client mid-upgrade); the database lets
+      // superusers through. Everyone else is stopped here and there.
+      if (!CLOUD.isSuper()){ toast(a.client + ' is already using all ' + a.limit + ' of their sites'); return; }
+      if (!confirm(a.client + ' is already using all ' + a.limit + ' of their sites. Create this one anyway?')) return;
     }
   }
 
@@ -5478,6 +5583,18 @@ async function saveSite(){
     toast('Site details saved');
   }
   const res = await CLOUD.saveProject(state.site);
+  if (res.refused){
+    // Over the allowance, as the database sees it (another device may have
+    // used the last slot). Undo what was done locally and say why.
+    toast(String(res.error.message || res.error).slice(0, 140));
+    if (state.editing === 'new'){
+      state.projects = state.projects.filter(x => x.id !== vals.id);
+      state.site = null;
+      await set('projects', state.projects);
+      state.editing = null; go('projects');
+    }
+    return;
+  }
   if (res.queued) toast('Saved on this device — will sync when back online');
   // remember the highest number ever issued, so deleting a project never frees it
   const m = String(vals.ref||'').match(new RegExp('^' + REF_PREFIX + '-(\\d+)-\\d{4}$','i'));
