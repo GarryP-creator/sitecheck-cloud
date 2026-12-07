@@ -94,6 +94,11 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.idcard{display:flex;gap:14px;align-items:flex-start;background:var(--paper,#fff);border:1.5px solid var(--ink);padding:12px;margin:0 0 14px}
+.idphoto{flex:0 0 110px;height:140px;background:var(--concrete,#eee);border-radius:6px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--ink-soft)}
+.idlines{flex:1;min-width:0}
+.idl{margin-top:7px}.idl small{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+.idl span{display:block;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .gs{border:2px solid var(--ink);background:var(--paper,#fff);margin:0 0 16px}
 .gshd{display:flex;justify-content:space-between;align-items:center;background:var(--ink);color:var(--hivis);padding:10px 14px}
 .gshd span{font-family:var(--mono);font-size:11px;color:#fff}
@@ -5409,13 +5414,81 @@ function viewRecords(){
     <button class="btn ghost" onclick="exportAll()">Export all records on this device as a backup file</button>
   </main>`;
 }
-function quickPDF(id){
-  const r = state.records.find(x => x.id === id);
+async function quickPDF(id){
+  const r = await withInductionEvidence(state.records.find(x => x.id === id));
   const f = FORMS.find(x => x.id === r.formId);
   try { PDF.download(r, f); toast('PDF downloaded'); }
   catch(e){ console.error(e); toast('Could not build the PDF'); }
 }
 function openRecord(id){ state.record = state.records.find(r=>r.id===id); state.view='record'; render(); }
+
+/* ---- who was inducted ------------------------------------------------------
+   A site induction carries its evidence in the answers: the gate's company,
+   mobile and photo (__gate), the emailed link's photo (__photo), and which
+   induction pack documents were put in front of them (__pack). Shown at the
+   top of the record and on its PDF. */
+function inductionInfo(r){
+  if (!r || r.formId !== 'f06') return null;
+  const a = r.answers || {}, g = a.__gate, ph = a.__photo, pk = a.__pack;
+  if (!g && !ph && !pk && !r.via) return null;
+  const how = g ? (g.via === 'Inducted in person'
+                    ? 'In person, recorded by ' + (g.recordedBy || 'the site manager')
+                    : 'Gate QR code, on their own phone')
+          : r.via === 'induction_link' ? 'Emailed induction link, before arriving'
+          : 'In the SiteCheck app';
+  const lines = [['How', how], ['When', uk(r.at)]];
+  if (g && g.company) lines.push(['Company they gave', g.company]);
+  if (g && g.phone) lines.push(['Mobile they gave', g.phone]);
+  if (pk && Array.isArray(pk.documents) && pk.documents.length){
+    lines.push(['Induction pack read and confirmed',
+      pk.documents.map(d => d.name + (d.opened ? ' (opened)' : ' (not opened)')).join(', ')]);
+  }
+  return { path: (g && g.selfiePath) || (ph && ph.selfiePath) || null, lines };
+}
+async function inductionPhotoUrl(r){
+  const info = inductionInfo(r); if (!info || !info.path) return null;
+  state.idPhotoUrl = state.idPhotoUrl || {};
+  if (state.idPhotoUrl[r.id]) return state.idPhotoUrl[r.id];
+  const u = await CLOUD.documentUrl(info.path);
+  state.idPhotoUrl[r.id] = u;
+  return u;
+}
+async function showInductionPhoto(r){
+  const box = document.getElementById('idphoto'); if (!box) return;
+  try {
+    const u = await inductionPhotoUrl(r);
+    if (u && document.getElementById('idphoto')) document.getElementById('idphoto').innerHTML =
+      `<img src="${esc(u)}" alt="Photo of ${esc(r.by)}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`;
+    else box.innerHTML = '<small>No photo</small>';
+  } catch(e){ box.innerHTML = '<small>Photo unavailable offline</small>'; }
+}
+function inductionBlock(r){
+  const info = inductionInfo(r); if (!info) return '';
+  setTimeout(() => showInductionPhoto(r), 0);
+  return `<div class="idcard">
+    <div id="idphoto" class="idphoto">${info.path ? '<small>Loading photo…</small>' : '<small>No photo</small>'}</div>
+    <div class="idlines">
+      <div class="eyebrow" style="margin:0 0 6px">Who was inducted</div>
+      <b style="font-size:17px">${esc(r.by)}</b>
+      ${info.lines.map(([k, v]) => `<div class="idl"><small>${esc(k)}</small><span>${esc(v)}</span></div>`).join('')}
+    </div>
+  </div>`;
+}
+/* The PDF is built on the device, so the photo has to be fetched first and
+   handed over as an image. Without signal it simply goes without. */
+async function withInductionEvidence(r){
+  const info = inductionInfo(r);
+  if (!info) return r;
+  let photo = null;
+  try {
+    const u = info.path ? await inductionPhotoUrl(r) : null;
+    if (u){
+      const b = await (await fetch(u)).blob();
+      photo = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(b); });
+    }
+  } catch(e){ photo = null; }
+  return Object.assign({}, r, { __id: { photo, lines: info.lines } });
+}
 
 function viewRecord(){
   const r = state.record;
@@ -5440,6 +5513,7 @@ function viewRecord(){
         ? 'Signed against: ' + esc(r.pack.docs.map(d=>d.name).join(', ')) + '<br>' : ''}
       <span style="font-family:var(--mono);font-size:11px">${esc(r.ref)}</span>
     </div>
+    ${inductionBlock(r)}
     <div id="portalbox">${portalLine()}</div>
     <button class="btn primary" onclick="makePDF()">Download PDF</button>
     ${PAIR[r.formId] ? `<button class="btn ghost" onclick="combinedRAMS()">Download combined RAMS (PDF)</button>` : ''}
@@ -5498,8 +5572,8 @@ async function deleteRecord(){
 /* ---- PDF ------------------------------------------------------------------
    A real PDF file, built on the device by pdf.js. No print dialogue, no
    network. Risk assessments come out landscape so the hazard table fits.   */
-function makePDF(){
-  const r = state.record, f = FORMS.find(x => x.id === r.formId);
+async function makePDF(){
+  const r = await withInductionEvidence(state.record), f = FORMS.find(x => x.id === r.formId);
   try {
     PDF.download(r, f);
     toast('PDF saved to your downloads');
@@ -5587,7 +5661,7 @@ function closeSheet(){ const el = document.getElementById('sheetwrap'); if (el) 
 /* Share sheet on a phone: attaches the actual PDF to an email, WhatsApp,
    AirDrop and so on. Falls back to downloading it on a laptop. */
 async function sharePDF(){
-  const r = state.record, f = FORMS.find(x => x.id === r.formId);
+  const r = await withInductionEvidence(state.record), f = FORMS.find(x => x.id === r.formId);
   try {
     const file = new File([PDF.blob(r, f)], PDF.filename(r), { type:'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files:[file] })){

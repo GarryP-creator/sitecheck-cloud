@@ -176,6 +176,36 @@ const PDF = (() => {
                this.M + 5, { size: 8, style: 'bold', col: bad ? STOP : GO, spacing: 0.4 });
       this.y += h - 5.8 + 5;
     }
+    /* --- who was inducted: photo and how ------------------------------------
+       Given by the app as rec.__id = { photo: dataURL|null, lines: [[label, value]] }
+       for site inductions. The face goes on the record itself, so a printed
+       or emailed induction shows who signed it. */
+    identity(info){
+      if (!info) return;
+      const pw = 34, ph = 42, gap = 8;
+      this.section('Who was inducted', ph);
+      this.need(ph + 6);
+      const x = this.M, y0 = this.y;
+      if (info.photo){
+        const fmt = /^data:image\/png/i.test(info.photo) ? 'PNG' : 'JPEG';
+        try { this.d.addImage(info.photo, fmt, x, y0, pw, ph); } catch(e){}
+      } else {
+        this.y = y0 + ph / 2;
+        this.txt('No photo', x + pw / 2, { size: 7.4, col: GREY, align: 'center' });
+      }
+      this.d.setDrawColor(...LINE); this.d.setLineWidth(0.3);
+      this.d.rect(x, y0, pw, ph);
+      const tx = x + pw + gap, tw = this.CW - pw - gap;
+      let yy = y0 + 3.4;
+      (info.lines || []).forEach(([k, v]) => {
+        this.y = yy;
+        this.txt(String(k).toUpperCase(), tx, { size: 6.4, col: GREY, spacing: 0.35 });
+        this.y = yy + 4.2;
+        this.wrap(v, tw, 9, 'bold').forEach(l => { this.txt(l, tx, { size: 9, style: 'bold' }); this.y += 4.2; });
+        yy = this.y + 1.4;
+      });
+      this.y = Math.max(y0 + ph, yy) + 6;
+    }
     countChecks(){
       let n = 0;
       this.form.sections.forEach(s => s.items.forEach(i => {
@@ -641,6 +671,7 @@ const PDF = (() => {
     sh.masthead();
     sh.details();
     sh.verdict();
+    if (rec.__id) sh.identity(rec.__id);
 
     const gallery = [];
     form.sections.forEach(sec => {
