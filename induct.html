@@ -21,6 +21,7 @@
 -->
 
 <script src="./forms.js"></script>
+<script src="./lib/qrcode.js"></script>
 <style>
 :root{
   --hivis:#FFD400; --ink:#14171A; --ink-soft:#5A5F66; --concrete:#E7E5DF;
@@ -101,7 +102,12 @@ const esc = s => String(s??'').replace(/[&<>"']/g, c =>
 
 let TOKEN = '', INFO = null, ANS = {}, SIG = null, FILES = [];
 let OPENED = [], PACKREAD = false;
-let GATE = false, SELFIE = null;
+let GATE = false, SELFIE = null, PHOTO_POLL = null;
+
+/* A phone or tablet takes the photo itself. A computer hands the job to the
+   person's phone with a QR code, then waits for the photo to arrive. */
+const isPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 1 && window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
 /* ---- the photo -----------------------------------------------------------
    Site gates are usually the worst signal on a job, and a modern phone camera
@@ -141,6 +147,7 @@ async function pickSelfie(input){
   if (box) box.innerHTML = '<small>Preparing the photo…</small>';
   try {
     SELFIE = await shrink(f);
+    stopPhotoPoll();
     if (box) box.innerHTML =
       `<img src="${SELFIE}" alt="" style="max-width:150px;border-radius:10px;display:block">`;
     if (btn) btn.innerHTML = '&#128247; Take it again';
@@ -180,6 +187,9 @@ function whatIsMissing(){
     return { msg:'Answer yes to all ' + missing.length + ' remaining item' + (missing.length>1?'s':'') +
                  '. If you cannot, ask the site manager to go through ' + (missing.length>1?'them':'it') + ' with you.',
              at:'t_' + missing[0].id };
+
+  if (INFO.tasks.includes('induction') && !SELFIE)
+    return { msg:'Add a photo of yourself so the site manager knows who did this induction.', at:'photocard' };
 
   const nameEl = $('#signed');
   if (nameEl && !(nameEl.value || '').trim()) return { msg:'Type your name to sign.', at:'signed' };
@@ -292,6 +302,27 @@ function draw(){
       </div>`;
   }
 
+  if (wantsInduction && !GATE){
+    html += `<h2>Your photo</h2>
+      <div class="card" id="photocard">
+        <p class="guide">So the site manager knows who did this induction. Face the camera,
+          somewhere with a bit of light.</p>
+        ${isPhone() ? `
+          <input type="file" id="g_selfie" accept="image/*" capture="user" onchange="pickSelfie(this)"
+                 style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+          <label class="btn ghost" for="g_selfie" id="g_selfie_btn"
+                 style="cursor:pointer;text-align:center">&#128247; Take photo</label>` : `
+          <div id="photoqr" style="text-align:center;padding:6px 0"></div>
+          <p class="guide" id="photowait" style="text-align:center">Scan this with your phone's camera to take
+            your photo there. It will appear here by itself.</p>
+          <input type="file" id="g_selfie" accept="image/jpeg,image/png" onchange="pickSelfie(this)"
+                 style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+          <label class="btn ghost" for="g_selfie" id="g_selfie_btn"
+                 style="cursor:pointer;text-align:center">Or choose a photo from this computer</label>`}
+        <div id="selfiebox" style="padding-top:10px"></div>
+      </div>`;
+  }
+
   if (wantsInduction && GATE){
     // Nobody sent this person a link, so nothing about them is known. Ask
     // before the induction rather than after, so the photo is taken while
@@ -307,7 +338,7 @@ function draw(){
           <label class="qt" for="g_phone">Mobile number</label>
           <input type="tel" id="g_phone" autocomplete="tel" inputmode="tel">
         </div>
-        <div style="padding:10px 0">
+        <div style="padding:10px 0" id="photocard">
           <label class="qt">Photo of you, taken now</label>
           <p class="guide">This is how the site manager checks who signed in. Face
             the camera, somewhere with a bit of light.</p>
@@ -365,6 +396,7 @@ function draw(){
 
   html += `<p class="foot">SiteCheck &middot; the whole site, in your pocket</p>`;
   $('#app').innerHTML = html;
+  if (wantsInduction && !GATE && !isPhone()) startPhotoHandoff();
   if (wantsInduction){
     pad();
     const nameEl = $('#signed');
@@ -498,8 +530,9 @@ async function submit(){
     const r = await call('induction', {
       answers: ANS, signature: sig, signedBy: name.toUpperCase(),
       packRead: PACKREAD, opened: OPENED,
-      visitor, selfie: GATE ? SELFIE : null,
+      visitor, selfie: SELFIE,
     });
+    stopPhotoPoll();
     stop('ok', 'Thank you — that is your induction done',
       'It has been sent to ' + INFO.project.name + ' and recorded as ' + (r.ref||'') +
       '. There is nothing else you need to do. ' + (GATE
@@ -508,6 +541,73 @@ async function submit(){
   } catch(e){
     toast(e.message);
     btn.disabled = false; btn.textContent = 'Done — send my induction';
+  }
+}
+
+/* ---- the photo, handed to a phone ----------------------------------------
+   The QR code is this same link with photo=1, so it only works while this
+   induction is open, and on the phone it does nothing but take the photo. */
+function startPhotoHandoff(){
+  const box = document.getElementById('photoqr');
+  const url = location.href.split('#')[0].replace(/[?&]photo=1/, '') +
+              (location.search ? '&' : '?') + 'photo=1';
+  if (box){
+    try {
+      const q = qrcode(0, 'M'); q.addData(url); q.make();
+      box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 10, scalable: true });
+      const svg = box.querySelector('svg');
+      if (svg){ svg.style.width = '190px'; svg.style.height = '190px'; svg.style.background = '#fff'; }
+    } catch(e){ box.innerHTML = ''; }
+  }
+  const started = Date.now();
+  stopPhotoPoll();
+  PHOTO_POLL = setInterval(async () => {
+    if (SELFIE || Date.now() - started > 20 * 60 * 1000){ stopPhotoPoll(); return; }
+    try {
+      const r = await call('photo-get');
+      if (r && r.selfie && !SELFIE){
+        SELFIE = r.selfie;
+        stopPhotoPoll();
+        const sb = document.getElementById('selfiebox');
+        if (sb) sb.innerHTML = `<img src="${SELFIE}" alt="" style="max-width:150px;border-radius:10px;display:block">`;
+        const w = document.getElementById('photowait');
+        if (w) w.textContent = 'Photo received from your phone.';
+        const q = document.getElementById('photoqr'); if (q) q.innerHTML = '';
+        const b = document.getElementById('g_selfie_btn'); if (b) b.textContent = 'Use a different photo from this computer';
+        paintDone();
+      }
+    } catch(e){ /* a missed check is fine; the next one will do */ }
+  }, 3000);
+}
+function stopPhotoPoll(){ if (PHOTO_POLL){ clearInterval(PHOTO_POLL); PHOTO_POLL = null; } }
+
+function drawPhotoOnly(){
+  const p = INFO.project;
+  $('#app').innerHTML = `
+    <div class="card"><b>${esc(p.name)}</b><br>
+      <small>Induction for ${esc(INFO.person.name || 'you')}</small></div>
+    <div class="banner"><b>Take your photo</b>
+      This goes with the induction you are doing on your computer. Face the camera,
+      somewhere with a bit of light.</div>
+    <div class="card">
+      <input type="file" id="ph_in" accept="image/*" capture="user" onchange="sendPhotoOnly(this)"
+             style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+      <label class="btn go" for="ph_in" id="ph_btn" style="cursor:pointer;text-align:center">&#128247; Take photo</label>
+      <div id="ph_box" style="padding-top:10px"></div>
+    </div>
+    <p class="foot">SiteCheck &middot; WRM</p>`;
+}
+async function sendPhotoOnly(input){
+  const f = input.files && input.files[0]; if (!f) return;
+  const btn = document.getElementById('ph_btn');
+  if (btn) btn.textContent = 'Sending…';
+  try {
+    const pic = await shrink(f);
+    await call('photo-put', { selfie: pic });
+    stop('ok', 'Photo sent', 'Go back to your computer. It will appear there in a few seconds, and you can finish your induction. You can close this page.');
+  } catch(e){
+    toast(e.message);
+    if (btn) btn.innerHTML = '&#128247; Try again';
   }
 }
 
@@ -534,6 +634,14 @@ async function submit(){
   if (INFO.gated){
     stop('bad','Not open yet',
       'Your employer needs to send in their risk assessment and method statement, and it has to be accepted, before this induction opens. Please try again nearer the time.');
+    return;
+  }
+  if (q.get('photo') === '1'){
+    if (GATE || !INFO.tasks.includes('induction')){
+      stop('bad', 'This link cannot be opened', 'Open the link you were sent.');
+      return;
+    }
+    drawPhotoOnly();
     return;
   }
   it_prefill();
