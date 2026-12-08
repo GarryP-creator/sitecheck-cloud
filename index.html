@@ -1961,17 +1961,16 @@ function editPlan(i){
       <p class="guide">Only WRM sees these, never the client. PO number, renewal date, who to invoice.</p>
       <input type="text" id="pl_note" value="${esc(c ? planNote(c.name) : '')}" placeholder="e.g. PO 4471, renews March"></div>
     ${c && c.plan && c.live > cur ? `<p class="sheetnote">They have more live sites than this. Nothing closes; they just can't open another until they're under it.</p>` : ''}
-    <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>`);
+    <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>
+    ${c ? `<div class="eyebrow" style="margin-top:18px">People at ${esc(c.name)}</div>
+      <div id="pl_people">${state.users ? peopleRows(c.name) : '<p class="sheetnote">Loading…</p>'}</div>
+      <button class="btn ghost" onclick="addPersonFor(${esc(JSON.stringify(c.name))})">+ Add a person to ${esc(c.name)}</button>` : ''}`);
+  if (c && !state.users){
+    CLOUD.listUsers().then(u => { state.users = u; state.usersAt = Date.now();
+      const box = document.getElementById('pl_people'); if (box) box.innerHTML = peopleRows(c.name); }).catch(() => {});
+  }
 }
-function addClientAdminFor(){
-  const name = state.newClientName; closeSheet();
-  state.accessDraft = new Set(); state.accessUser = null;
-  userForm(null);
-  const r = document.getElementById('u_role'), c = document.getElementById('u_client');
-  if (r) r.value = 'client_admin';
-  if (c) c.value = name;
-  refreshAccess();
-}
+function addClientAdminFor(){ addPersonFor(state.newClientName); }
 function planTierChanged(){
   const o = document.getElementById('pl_tier').selectedOptions[0];
   const l = o && o.dataset.limit;
@@ -2191,6 +2190,52 @@ async function gsGo(where){
   }
 }
 
+/* ---- people at one client (WRM) ---------------------------------------------
+   WRM adds a client's people from that client, never by picking the company
+   from a list, so nobody can be set up under the wrong client. */
+function companyPeople(name){
+  return (state.users || []).filter(u => companyOf(u) === name)
+    .sort((a, b) => (ROLE_CODES[a.role] === 'ADMIN' ? 0 : 1) - (ROLE_CODES[b.role] === 'ADMIN' ? 0 : 1)
+                    || String(a.full_name || a.user_id).localeCompare(String(b.full_name || b.user_id)));
+}
+async function loadPeopleOnce(){
+  if (state.usersLoading || (state.usersAt && Date.now() - state.usersAt < 30000)) return;
+  state.usersLoading = true;
+  try { state.users = await CLOUD.listUsers(); state.usersAt = Date.now(); } catch(e){}
+  state.usersLoading = false;
+  if (state.view === 'projects') render();
+}
+function peopleRows(name){
+  const list = companyPeople(name);
+  if (!list.length) return `<p class="sheetnote" style="margin:8px 0">Nobody added yet. Start with their client admin:
+    the person who will run SiteCheck for them.</p>`;
+  return list.map(u => `<button class="row" onclick="editUser('${u.id}')">
+      <span class="code">${esc(ROLE_CODES[u.role] || 'SITE')}</span>
+      <span class="txt"><b>${esc(u.full_name || u.user_id)}</b>
+        <small>${esc(u.user_id)} &middot; ${esc(roleName(u.role))}${u.active === false ? ' &middot; switched off' : ''}${
+          u.email && !u.welcome_sent_at ? ' &middot; no welcome sent' : ''}</small></span></button>`).join('');
+}
+function clientPeoplePanel(){
+  if (!CLOUD.isSuper() || !state.client) return '';
+  loadPeopleOnce();
+  const n = companyPeople(state.client).length;
+  return `<div class="eyebrow">People at ${esc(state.client)} &middot; ${n}</div>
+    <div class="card" style="padding:4px 12px 12px">
+      ${state.users ? peopleRows(state.client) : '<p class="sheetnote">Loading…</p>'}
+      <button class="btn go" style="margin-top:10px" onclick="addPersonFor(${esc(JSON.stringify(state.client))})">+ Add a person to ${esc(state.client)}</button>
+    </div>`;
+}
+function addPersonFor(name){
+  closeSheet();
+  state.accessDraft = new Set(); state.accessUser = null;
+  state.lockCompany = name;
+  userForm(null);
+  const r = document.getElementById('u_role');
+  const hasAdmin = companyPeople(name).some(u => u.role === 'client_admin' && u.active !== false);
+  if (r) r.value = hasAdmin ? 'site' : 'client_admin';
+  refreshAccess();
+}
+
 function viewProjects(){
   const mine = state.projects || [];
   const clients = clientList();
@@ -2266,6 +2311,7 @@ function viewProjects(){
         <button class="pill act" style="margin-top:8px" onclick="openSites()">Open sites</button></div>`;
     })()}
 
+    ${clientPeoplePanel()}
     <div class="eyebrow">Where it stands</div>
     ${dashFigures(st)}
 
@@ -3563,8 +3609,9 @@ async function openUsers(){
   catch(e){ toast('Could not load people'); }
 }
 
-function newUser(){ state.accessDraft = new Set(); state.accessUser = null; userForm(null); }
+function newUser(){ state.lockCompany = null; state.accessDraft = new Set(); state.accessUser = null; userForm(null); }
 function editUser(id){
+  state.lockCompany = null;
   const u = (state.users||[]).find(u => u.id === id);
   // A client admin manages site users and managers. Anyone else on their list
   // (themselves, another client admin) is WRM's to change.
@@ -3609,7 +3656,7 @@ function userForm(u){
 
     <div class="q"><label class="qt">Role</label>
       <select id="u_role" onchange="refreshAccess()">
-        ${(CLOUD.isSuper() ? ['site','manager','client_admin','superuser'] : ['site','manager']).map(r=>`<option value="${r}"${u&&u.role===r?' selected':''}>${
+        ${(CLOUD.isSuper() ? (state.lockCompany && !u ? ['site','manager','client_admin'] : ['site','manager','client_admin','superuser']) : ['site','manager']).map(r=>`<option value="${r}"${u&&u.role===r?' selected':''}>${
           r==='site'?'Site user — fills in forms on sites assigned to them'
           : r==='manager'?'Manager — sees everything on their sites, including accident reports'
           : r==='client_admin'?'Client admin — every site of their company, adds their own people'
@@ -3645,6 +3692,11 @@ function userForm(u){
    already have sites, so a typo cannot create a company of one. A client
    admin's people always join their own company. */
 function userCompanyField(u){
+  if (CLOUD.isSuper() && !u && state.lockCompany){
+    return `<div class="q"><label class="qt">Company</label>
+      <p class="guide"><b>${esc(state.lockCompany)}</b>. Added from this client, so it can't be changed here.</p>
+      <input type="hidden" id="u_client" value="${esc(state.lockCompany)}"></div>`;
+  }
   if (!CLOUD.isSuper()){
     return `<div class="q"><label class="qt">Company</label>
       <p class="guide">${esc(CLOUD.myClient() || '')} — everyone you add joins your company.</p></div>`;
@@ -3823,8 +3875,8 @@ async function saveUser(existingId){
         <p class="sheetnote">That password works once. The app will then ask them to
           choose their own, which you will not be able to see — so if they forget it,
           the only thing to do is set them another temporary one from this screen.</p>
-        <p class="sheetnote">They sign in at the same address as you. Share a project with
-          them and it will appear on their device.</p>
+        <p class="sheetnote">They sign in at the same address as you. The sites ticked under
+          Access appear on their device${role === 'client_admin' ? ' (a client admin sees all their company\'s sites)' : ''}.</p>
         <button class="btn go" onclick="closeSheet()">Done</button>`);
     } else {
       const fields = { fullName: name, email: email || null, role,
@@ -3847,7 +3899,8 @@ async function saveUser(existingId){
         toast(pw ? 'Saved — temporary password set' : 'Saved');
       }
     }
-    state.users = await CLOUD.listUsers();
+    state.users = await CLOUD.listUsers(); state.usersAt = Date.now();
+    state.lockCompany = null;
     render();
   } catch(e){
     console.error(e);
