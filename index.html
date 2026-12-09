@@ -94,6 +94,8 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.hzopen{display:block;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit;margin-bottom:14px}
+.hzcam{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;margin-top:8px}
 .apprbtns{display:flex;gap:10px;margin-top:12px}.apprbtns .btn,.apprbtns .btn+.btn{flex:1;margin:0}
 .banner.ok{background:#E3F2E8;border-color:var(--go)}.banner.bad{background:#FBE3E6;border-color:var(--stop)}
 .idcard{display:flex;gap:14px;align-items:flex-start;background:var(--paper,#fff);border:1.5px solid var(--ink);padding:12px;margin:0 0 14px}
@@ -1803,6 +1805,175 @@ function clientList(){
   return [...seen.entries()].sort((a,b) => a[0].localeCompare(b[0]));
 }
 
+/* ---- hazards -----------------------------------------------------------------
+   The tile goes straight to the camera. After the photo: what it is, where,
+   and whether anything was done. Date, time, site and who are stamped from
+   the sign-in. A "No" stays open until a manager closes it, saying what was
+   done (hazard_closures, added once and never changed). */
+const HZ_NO = 'No, still needs sorting';
+const isHazard = r => r && (r.formId === 'hz01' || r.formId === 'hz02');
+const hzAns = (r, id) => { const a = ((r && r.answers) || {})[id]; return a && typeof a.v === 'string' ? a.v : ''; };
+const hazardWhat = r => (r.formId === 'hz02' ? hzAns(r, 'a2') : hzAns(r, 'a2') || hzAns(r, 'a1')) || r.title || 'Hazard';
+const hazardWhere = r => hzAns(r, 'a1');
+function hazardState(r){
+  if (!r || r.formId !== 'hz02') return 'none';
+  if ((state.closures || {})[r.id]) return 'closed';
+  return hzAns(r, 'b1') === HZ_NO ? 'open' : 'done';
+}
+function openHazards(ids){
+  return (state.records || []).filter(r => (!ids || ids.has(r.projectId)) && hazardState(r) === 'open')
+    .sort((a, b) => new Date(a.at) - new Date(b.at));
+}
+async function loadClosures(force){
+  if (state.hzLoading || (!force && state.hzAt && Date.now() - state.hzAt < 30000)) return;
+  state.hzLoading = true;
+  let changed = false;
+  try {
+    const rows = await CLOUD.listHazardClosures();
+    const m = {}; rows.forEach(x => { m[x.record_id] = x; });
+    changed = JSON.stringify(m) !== JSON.stringify(state.closures || {});
+    state.closures = m; state.hzAt = Date.now();
+  } catch(e){}
+  state.hzLoading = false;
+  if (changed && ['projects', 'home', 'drill', 'record'].includes(state.view)) render();
+}
+function openHazardList(siteId){
+  state.drillSite = siteId || null;
+  loadClosures(true);
+  openDrill('hazards');
+}
+
+/* Straight to the camera. The input has to be clicked inside the tap itself,
+   or phones refuse to open the camera. Cancelling still opens the form, so a
+   hazard can be logged when a photo is not possible. */
+function quickHazard(){
+  if (!state.site){ toast('Pick a site first'); go('projects'); return; }
+  state.hz = { photos: [] };
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment');
+  inp.style.display = 'none';
+  let done = false;
+  const finish = async () => {
+    if (done) return; done = true;
+    const f = inp.files && inp.files[0];
+    if (f){ try { state.hz.photos.push(await shrink(f)); } catch(e){} }
+    inp.remove();
+    hazardSheet();
+  };
+  inp.addEventListener('change', finish);
+  inp.addEventListener('cancel', finish);
+  document.body.appendChild(inp);
+  inp.click();
+}
+function hazardSheet(){
+  const who = (state.profile || {}).full_name || (state.profile || {}).user_id || 'you';
+  openSheet('Report a hazard', `
+    <div class="q"><label class="qt">Photo</label>
+      <div class="thumbs" id="hz_thumbs"></div>
+      <label class="btn ghost hzcam">
+        <input type="file" accept="image/*" capture="environment" style="display:none" onchange="hazardPhoto(this)">
+        <span id="hz_camlabel">Take a photo</span></label></div>
+    <div class="q"><label class="qt" for="hz_t">Title: what is it?</label>
+      <input id="hz_t" type="text" maxlength="120" placeholder="e.g. Live cable hanging from the ceiling"></div>
+    <div class="q"><label class="qt" for="hz_a">Area located</label>
+      <input id="hz_a" type="text" maxlength="120" placeholder="e.g. Level 2, east stairwell"></div>
+    <div class="q"><label class="qt">Was anything done about it?</label>
+      ${['Yes, made safe', 'Yes, fenced off or work stopped', HZ_NO].map((o, i) => `
+        <label class="pick"><input type="radio" name="hz_b" value="${esc(o)}" onchange="hazardChoice()">
+          <span class="txt"><b>${esc(o)}</b>${i === 2 ? '<small>It stays open until a manager closes it</small>' : ''}</span></label>`).join('')}</div>
+    <div class="q" id="hz_dq" style="display:none"><label class="qt" for="hz_d">What was done</label>
+      <textarea id="hz_d" maxlength="2000" placeholder="e.g. Isolated at the board and taped off. Electrician told."></textarea></div>
+    <p class="sheetnote">Logged by <b>${esc(who)}</b> at <b>${esc((state.site || {}).name || '')}</b>.
+      The date and time are added when you save.</p>
+    <button class="btn go" id="hz_save" onclick="saveHazard()">Save hazard</button>`);
+  hazardThumbs();
+}
+function hazardThumbs(){
+  const box = document.getElementById('hz_thumbs'); if (!box) return;
+  const ps = (state.hz || {}).photos || [];
+  box.innerHTML = ps.map((p, i) => `<figure><img src="${p}" alt="Hazard photo ${i + 1}">
+    <button onclick="state.hz.photos.splice(${i},1);hazardThumbs()" aria-label="Remove photo">&times;</button></figure>`).join('');
+  const l = document.getElementById('hz_camlabel'); if (l) l.textContent = ps.length ? 'Add another photo' : 'Take a photo';
+}
+async function hazardPhoto(input){
+  const f = input.files && input.files[0]; if (!f) return;
+  try { state.hz.photos.push(await shrink(f)); } catch(e){ toast('Could not use that photo'); }
+  input.value = ''; hazardThumbs();
+}
+function hazardChoice(){
+  const v = (document.querySelector('input[name=hz_b]:checked') || {}).value;
+  const q = document.getElementById('hz_dq');
+  if (q) q.style.display = v && v !== HZ_NO ? '' : 'none';
+}
+async function saveHazard(){
+  const t = (document.getElementById('hz_t').value || '').trim();
+  const a = (document.getElementById('hz_a').value || '').trim();
+  const b = (document.querySelector('input[name=hz_b]:checked') || {}).value || '';
+  const d = b && b !== HZ_NO ? (document.getElementById('hz_d').value || '').trim() : '';
+  if (!t){ toast('Give it a title: what is it?'); document.getElementById('hz_t').focus(); return; }
+  if (!a){ toast('Say where it is'); document.getElementById('hz_a').focus(); return; }
+  if (!b){ toast('Say whether anything was done about it'); return; }
+  if (b !== HZ_NO && !d){ toast('Say what was done'); document.getElementById('hz_d').focus(); return; }
+  const photos = (state.hz || {}).photos || [];
+  if (!photos.length && !confirm('There is no photo. Save it without one?')) return;
+  const btn = document.getElementById('hz_save'); if (btn) btn.disabled = true;
+
+  const f = FORMS.find(x => x.id === 'hz02');
+  const answers = { a3: { photos }, a2: { v: t }, a1: { v: a }, b1: { v: b } };
+  if (d) answers.b2 = { v: d };
+  const at = new Date().toISOString();
+  const seq = String(state.records.filter(r => r.code === 'HZ').length + 1).padStart(3, '0');
+  const prof = state.profile || {};
+  const rec = {
+    id: crypto.randomUUID(), ref: `WRM-HZ-${at.slice(0,10).replace(/-/g,'')}-${seq}`,
+    formId: 'hz02', code: 'HZ', title: recordTitle(f, answers),
+    projectId: (state.site || {}).id || null,
+    at, by: prof.full_name || prof.user_id || 'Unknown', fails: 0,
+    site: Object.assign({}, state.site),
+    answers, sig: '',
+    createdBy: prof.id,
+    synced: 0,
+  };
+  state.hz = null;
+  closeSheet();
+  await saveNewRecord(rec, f, b === HZ_NO ? 'Hazard logged. It stays open until a manager closes it' : 'Hazard logged');
+}
+
+/* Open or closed, and the button to close it for those who can. */
+function hazardBlock(r){
+  const h = hazardState(r);
+  if (h === 'none' || h === 'done') return '';
+  loadClosures();
+  if (h === 'open'){
+    return `<div class="banner bad"><b>Open: nothing done yet</b>
+      Logged ${esc(uk(r.at))} by ${esc(r.by || '')}. It stays open until a manager says what was done.
+      ${CLOUD.canApprove() ? `<div class="apprbtns"><button class="btn go" onclick="closeHazardSheet('${r.id}')">Mark as sorted</button></div>` : ''}</div>`;
+  }
+  const c = state.closures[r.id];
+  return `<div class="banner ok"><b>Sorted</b>${esc(c.action)}
+    <small style="display:block;margin-top:6px">Closed by ${esc(c.closed_by_name || 'a manager')}${c.closed_at ? ' on ' + esc(uk(c.closed_at)) : ''}.</small></div>`;
+}
+function closeHazardSheet(id){
+  const r = (state.records || []).find(x => x.id === id); if (!r) return;
+  openSheet('Mark as sorted', `
+    <p class="sheetnote"><b>${esc(hazardWhat(r))}</b>${hazardWhere(r) ? ', ' + esc(hazardWhere(r)) : ''}.</p>
+    <div class="q"><label class="qt" for="hc_a">What was done</label>
+      <textarea id="hc_a" maxlength="2000" placeholder="e.g. Cable re-clipped and made dead by the electrician."></textarea>
+      <p class="guide">This is added to the hazard with your name and the time. It cannot be changed afterwards.</p></div>
+    <button class="btn go" onclick="doCloseHazard('${id}')">Close this hazard</button>`);
+}
+async function doCloseHazard(id){
+  const r = (state.records || []).find(x => x.id === id); if (!r) return;
+  const action = ((document.getElementById('hc_a') || {}).value || '').trim();
+  if (action.length < 3){ toast('Say what was done'); return; }
+  try {
+    const c = await CLOUD.closeHazard(id, r.projectId, action);
+    state.closures = state.closures || {};
+    state.closures[id] = c;
+    closeSheet(); toast('Hazard closed'); render();
+  } catch(e){ toast(String(e.message || e).slice(0, 120)); }
+}
+
 /* ---- approvals -------------------------------------------------------------
    Inductions sent from a link or the gate wait for a manager's approval
    (answers.__approval.required, set by the induct function). RAMS wait while
@@ -1876,7 +2047,7 @@ function dashStats(client){
     client, projects, sites, recs,
     overdue: of('overdue'), due: of('due'), current: of('current'), quiet, failed,
     failedItems: failed.reduce((n,r) => n + r.fails, 0),
-    accidents: count('ac01', DASH.window), hazards: count('hz01', DASH.window),
+    accidents: count('ac01', DASH.window), hazards: count('hz01', DASH.window) + count('hz02', DASH.window),
     inductions:since(DASH.window).filter(r => r.formId === 'f06' && ['none', 'approved'].includes(approvalOf(r))).length,
     talks:   count('tb01', DASH.window),
     signedWeek: since(7).length,
@@ -2016,9 +2187,24 @@ const DRILLS = {
   incidents: recordDrill('ac01', DASH.window, 'Accidents and incidents',
     'Every accident, near miss and dangerous occurrence reported in the last 30 days.',
     'Nothing has been reported in the last 30 days.'),
-  hazards: recordDrill('hz01', DASH.window, 'Hazards reported',
-    'Quick captures sent in from site over the last 30 days.',
-    'No hazards have been reported in the last 30 days.'),
+  hazards: {
+    title:'Hazards',
+    blurb:'Open hazards first: logged with nothing done yet, until a manager closes them. Then everything else reported in the last 30 days.',
+    rows: () => {
+      const ids = approvalIds();
+      const open = openHazards(ids);
+      const recent = (state.records || []).filter(r => isHazard(r) && ids.has(r.projectId) && hazardState(r) !== 'open'
+        && new Date(r.at).getTime() > Date.now() - DASH.window * DAY_MS).sort((a, b) => new Date(b.at) - new Date(a.at));
+      const row = (r, code) => {
+        const d = new Date(r.at);
+        return { go:`openRecordFromDash('${r.id}')`, code,
+          head: hazardWhat(r), sub: `${esc(projName(r) || 'Unknown site')}${hazardWhere(r) ? ' · ' + esc(hazardWhere(r)) : ''} · logged by ${esc(r.by || '')}`,
+          big: code === 'OPEN' ? (daysSince(r.at) || 0) : d.getDate(),
+          unit: code === 'OPEN' ? 'days' : d.toLocaleDateString('en-GB', { month:'short' }) };
+      };
+      return open.map(r => row(r, 'OPEN')).concat(recent.map(r => row(r, hazardState(r) === 'closed' ? 'CLOSED' : 'HZ')));
+    },
+    empty:'No open hazards, and nothing reported in the last 30 days.' },
   inducted: recordDrill('f06', DASH.window, 'People inducted',
     'Site induction records from the last 30 days, gate QR scans included.',
     'Nobody has been inducted in the last 30 days.'),
@@ -2032,7 +2218,7 @@ const DRILLS = {
 
 function openDrill(key){ state.drill = key; state.view = 'drill'; render(); }
 function closeDrill(){
-  const backToSite = state.drill === 'approvals' && state.drillSite;
+  const backToSite = ['approvals', 'hazards'].includes(state.drill) && state.drillSite;
   state.drill = null; state.drillSite = null;
   state.view = backToSite ? 'home' : 'projects'; render();
 }
@@ -2055,7 +2241,7 @@ function viewDrill(){
   if (!d) { state.view = 'projects'; return viewProjects(); }
   const st = dashStats(state.client);
   const rows = d.rows(st);
-  const siteOnly = state.drill === 'approvals' && state.drillSite
+  const siteOnly = ['approvals', 'hazards'].includes(state.drill) && state.drillSite
     ? ((state.projects || []).find(p => p.id === state.drillSite) || {}).name : null;
   const where = siteOnly || st.client || 'All clients';
 
@@ -2517,11 +2703,11 @@ function viewProjects(){
 
     <div class="strip">
       ${[['incidents', st.accidents,  'Incidents'],
-         ['hazards',   st.hazards,    'Hazards'],
+         ['hazards',   (loadClosures(), openHazards(approvalIds()).length), 'Open hazards'],
          ['inducted',  st.inductions, 'Inducted'],
          ['talks',     st.talks,      'Talks'],
          ['week',      st.signedWeek, 'Signed this week']]
-        .map(([k,n,label]) => `<button onclick="openDrill('${k}')"><i>${n}</i><span>${label}</span></button>`).join('')}
+        .map(([k,n,label]) => `<button onclick="${k === 'hazards' ? 'openHazardList()' : `openDrill('${k}')`}"><i>${n}</i><span>${label}</span></button>`).join('')}
     </div>
 
     ${(() => {
@@ -2664,6 +2850,7 @@ function results(){
 
   const forms = [];
   FORMS.forEach(f => {
+    if (f.retired) return;
     const head = (f.title+' '+f.desc).toLowerCase().includes(q);
     const qs = [];
     f.sections.forEach(sec => sec.items.forEach(i => {
@@ -2722,11 +2909,14 @@ function tiles(){
         ${count?`<span class="count">${count}</span>`:''}
       </div></button>`;
   return `
+    ${(n => n ? `<button class="banner bad hzopen" onclick="openHazardList(state.site.id)">
+      <b>${n} hazard${n > 1 ? 's' : ''} still open on this site</b>Logged with nothing done yet. Tap to see ${n > 1 ? 'them' : 'it'}.</button>` : '')(openHazards(new Set([state.site.id])).length)}
     <div class="eyebrow">Record something</div>
     <div class="tiles">
       ${tile('Forms','Checklists and inspections',ICONS.forms,'var(--duty)',"openList('checklist')", FORMS.filter(f=>f.cat==='checklist').length+' forms')}
       ${tile('RAMS','Risk assessments &amp; method statements',ICONS.ra,'var(--warn)',"openList('ra')", FORMS.filter(f=>f.cat==='ra').length+' templates')}
-      ${tile('Report a hazard','Fast capture with a photo',ICONS.hazard,'var(--stop)',"startForm('hz01')",'~1 min')}
+      ${(loadClosures(), tile('Report a hazard','Spotted something? Take a photo',ICONS.hazard,'var(--stop)',"quickHazard()",
+          (n => n ? n + ' open' : '~1 min')(openHazards(new Set([state.site.id])).length)))}
       ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"startForm('ac01')",'')}
       ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"startForm('tb01')",'')}
       ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
@@ -2775,7 +2965,7 @@ function openList(cat){ state.filter=cat; state.view='list'; render(); }
 
 /* ---- form list ---- */
 function viewList(){
-  const list = FORMS.filter(f=>f.cat===state.filter);
+  const list = FORMS.filter(f=>f.cat===state.filter && !f.retired);
   const label = state.filter==='ra'?'RAMS':'Forms';
   return crumb('Home',"go('home')",label) + `<main>
     <div class="eyebrow">Choose a ${state.filter==='ra'?'template':'form'}</div>
@@ -2792,6 +2982,7 @@ const countItems = f => f.sections.reduce((n,s)=>n+s.items.length,0);
 /* ---- fill a form ---- */
 async function startForm(id){
   if (!state.site){ toast('Pick a project first'); go('projects'); return; }
+  if (id === 'hz01' || id === 'hz02') return quickHazard();
   state.form = FORMS.find(f=>f.id===id);
   state.answers = {};
   state.sig = '';
@@ -3463,11 +3654,16 @@ async function submitForm(){
     createdBy: (state.profile||{}).id,
     synced: 0,
   };
+  await DB.del('draft:' + f.id);
+  await saveNewRecord(rec, f);
+}
 
+/* Saving a finished record: on the device first, then the server, then the
+   PDF into Documents. Shared by forms and the quick hazard capture. */
+async function saveNewRecord(rec, f, savedMsg){
   // on the device first — this must not depend on a connection
   await DB.putRecord(rec);
   state.records.unshift(rec);
-  await DB.del('draft:' + f.id);
 
   state.record = rec;
   state.portal = null; state.portalFor = rec.id;
@@ -3483,7 +3679,7 @@ async function submitForm(){
     rec.synced = 1;
     await DB.putRecord(rec);
     paintSync();
-    toast('Saved to ' + ((state.site||{}).name || 'this project'));
+    toast(savedMsg || ('Saved to ' + ((state.site||{}).name || 'this project')));
     await fileRecordPDF(rec);    // files the signed PDF against the project
     sendToPortal(rec);           // and hands it to the WRM client portal
   }
@@ -5575,16 +5771,19 @@ function sheetAccidents(){
 }
 function sheetHazards(){
   const rows = [['Date','Project','Reference','Location','Hazard','Likelihood','Severity','Score','Band',
-                 'Immediate action','Detail','Urgency','Passed to','Supervisor informed','Reported by']];
-  state.records.filter(r => r.formId === 'hz01').forEach(r => {
+                 'Immediate action','Detail','Urgency','Passed to','Supervisor informed','Reported by',
+                 'Status','Closed: what was done','Closed by','Closed on']];
+  state.records.filter(r => r.formId === 'hz01' || r.formId === 'hz02').forEach(r => {
     const g = id => ansText(r, id);
     const rk = ansOf(r,'a4') || {};
     const b = riskBand(rk.score || 1);
     rows.push([D(r.at), projName(r), r.ref, g('a1'), g('a2'), rk.l||'', rk.s||'', rk.score||'', b.l,
       g('b1'), g('b2'), g('b3'), g('b4'),
-      (r.answers.b5 && r.answers.b5.v === 'pass') ? 'Yes' : 'No', r.by]);
+      r.formId === 'hz02' ? '' : ((r.answers.b5 && r.answers.b5.v === 'pass') ? 'Yes' : 'No'), r.by,
+      ...(h => { const c = (state.closures || {})[r.id] || {};
+        return [{ open:'Open', closed:'Closed', done:'Dealt with on the spot', none:'' }[h], c.action || '', c.closed_by_name || '', c.closed_at ? D(c.closed_at) : '']; })(hazardState(r))]);
   });
-  return { name:'Hazards reported', widths:[18,24,24,26,50,11,10,8,12,26,40,14,18,18,18], rows };
+  return { name:'Hazards reported', widths:[18,24,24,26,50,11,10,8,12,26,40,14,18,18,18,14,40,18,18], rows };
 }
 function sheetRA(){
   const rows = [['Date','Project','Reference','Works','Location','Activity','Hazard','Effects','Persons affected',
@@ -5891,6 +6090,7 @@ function viewRecord(){
     </div>
     ${inductionBlock(r)}
     ${approvalBlock(r)}
+    ${hazardBlock(r)}
     <div id="portalbox">${portalLine()}</div>
     <button class="btn primary" onclick="makePDF()">Download PDF</button>
     ${PAIR[r.formId] ? `<button class="btn ghost" onclick="combinedRAMS()">Download combined RAMS (PDF)</button>` : ''}

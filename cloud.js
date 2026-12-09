@@ -488,6 +488,25 @@ const CLOUD = (() => {
     if (data && data.error) throw new Error(data.error);
     return data;
   }
+  /* Hazards marked as sorted. Added once, never changed: who and when are
+     stamped by the database. */
+  async function listHazardClosures(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('hazard_closures')
+      .select('record_id,project_id,action,closed_by_name,closed_at').limit(5000);
+    return error ? [] : (data || []);
+  }
+  async function closeHazard(recordId, projectId, action){
+    const c = client(); if (!c) throw new Error('You need a connection to do this');
+    const { data, error } = await c.from('hazard_closures')
+      .insert({ record_id: recordId, project_id: projectId, action }).select().single();
+    if (error){
+      if (error.code === '23505') throw new Error('Someone has already closed this one');
+      if (error.code === '23503') throw new Error('This hazard has not reached the server yet. Try again once it has synced');
+      throw new Error(error.message || 'Could not close it');
+    }
+    return data;
+  }
   async function setMyApprovalEmails(v){
     const c = client(); if (!c) throw new Error('You need a connection');
     const { error } = await c.rpc('set_my_approval_emails', { v });
@@ -966,7 +985,7 @@ const CLOUD = (() => {
     listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
     listPlans, savePlan, listNotes, setupProgress,
-    listReviews, listPendingRams, review, setMyApprovalEmails, setProjectActive,
+    listReviews, listPendingRams, review, setMyApprovalEmails, listHazardClosures, closeHazard, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
     listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,

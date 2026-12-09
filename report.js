@@ -134,7 +134,7 @@ const REPORT = (() => {
       at:new Date(r.at).getTime(), site:(r.site && r.site.name) || '',
       kind:ans(r,'b4'), what:ans(r,'b5'), riddor:ans(r,'d2'), treatment:ans(r,'c3'), ref:r.ref,
     }));
-    const hazards = recs.filter(r => r.formId === 'hz01').map(r => ({
+    const hazards = recs.filter(r => r.formId === 'hz01' || r.formId === 'hz02').map(r => ({
       at:new Date(r.at).getTime(), site:(r.site && r.site.name) || '',
       where:ans(r,'a1'), urgency:ans(r,'b3'), action:ans(r,'b1'),
     }));

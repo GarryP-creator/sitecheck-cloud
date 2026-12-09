@@ -492,7 +492,7 @@ const FORMS = [
   ]
 },
 {
-  id:'hz01', code:'HZ', cat:'hazard', titleFrom:'a1',
+  id:'hz01', code:'HZ', cat:'hazard', titleFrom:'a1', retired:true,
   title:'Report a Hazard',
   desc:'Quick capture — takes about a minute',
   sections:[
@@ -509,6 +509,25 @@ const FORMS = [
       {id:'b3',type:'select',text:'Urgency',options:['Attend now','Within 24 hours','This week','Monitor']},
       {id:'b4',type:'text',text:'Passed to (name)'},
       {id:'b5',type:'check',text:'Site supervisor informed'},
+    ]}
+  ]
+},
+/* The quick capture used from the "Report a hazard" tile since v59: photo
+   first, then what, where and whether anything was done. It keeps hz01's
+   answer ids so reports and the spreadsheet read both. A "No" stays open
+   until a manager closes it (hazard_closures). */
+{
+  id:'hz02', code:'HZ', cat:'hazard', titleFrom:'a2',
+  title:'Hazard',
+  desc:'Spotted on site: photo, what it is, where, and whether anything was done',
+  sections:[
+    {title:'The hazard', items:[
+      {id:'a3',type:'photo',text:'Photo of the hazard'},
+      {id:'a2',type:'text',text:'Title: what is it?'},
+      {id:'a1',type:'text',text:'Area located'},
+      {id:'b1',type:'select',text:'Was anything done about it?',
+       options:['Yes, made safe','Yes, fenced off or work stopped','No, still needs sorting']},
+      {id:'b2',type:'textarea',text:'What was done'},
     ]}
   ]
 }
