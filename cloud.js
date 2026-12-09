@@ -46,9 +46,18 @@ const CLOUD = (() => {
      secret. Nothing here reproduces that any more. An account still holding a
      PIN-derived password cannot sign in at all; a superuser sets it a
      temporary password from the People screen instead.                   */
-  const emailFor = id => `${String(id).trim().toLowerCase()}@${DOMAIN}`;
+  /* A User ID is either a short name (DeanW) or the person's own email
+     address. A short name signs in as name@wrm.internal behind the scenes; an
+     email address is used as it is. */
+  const isEmailId = id => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(id || '').trim());
+  const emailFor = id => isEmailId(id) ? String(id).trim().toLowerCase()
+                                       : `${String(id).trim().toLowerCase()}@${DOMAIN}`;
 
-  const validId = id => /^[A-Za-z0-9._-]{3,32}$/.test(String(id || '').trim());
+  const validId = id => {
+    const v = String(id || '').trim();
+    if (isEmailId(v)) return v.length <= 120 && !/@wrm\.internal$/i.test(v);
+    return /^[A-Za-z0-9._-]{3,32}$/.test(v);
+  };
 
   /* --- what makes an acceptable password ---------------------------------
      Length first, composition rules not at all. Insisting on a capital, a
@@ -81,17 +90,30 @@ const CLOUD = (() => {
     return false;
   }
 
-  function pwProblem(pw, userId){
+  /* Two kinds of rule for a password someone chooses for themselves.
+     pwProblem: hard rules that block (length, spaces).
+     pwWarning: things that make it weak (their name, common words, runs).
+     Those warn, and the person may go ahead anyway: their choice, recorded. */
+  const PW_MIN = 12;
+  function pwProblem(pw){
     const p = String(pw == null ? '' : pw);
     if (!p) return 'Enter a password';
     if (p !== p.trim()) return 'It cannot start or end with a space';
-    if (p.length < 10) return `At least 10 characters — ${p.length} so far`;
+    if (p.length < PW_MIN) return `At least ${PW_MIN} characters — ${p.length} so far`;
     if (p.length > 72) return 'That is too long — 72 characters at most';
-    if (/^\d+$/.test(p)) return 'Not all numbers — that is only a longer PIN';
+    return null;
+  }
+  function pwWarning(pw, userId, fullName){
+    const p = String(pw == null ? '' : pw);
+    if (!p) return null;
+    if (/^\d+$/.test(p)) return 'it is all numbers';
 
     const low = p.toLowerCase();
-    const id  = String(userId || '').trim().toLowerCase();
-    if (id.length >= 3 && low.includes(id)) return 'Do not put your User ID in it';
+    const id  = String(userId || '').trim().toLowerCase().split('@')[0];
+    if (id.length >= 3 && low.includes(id)) return 'it contains your User ID';
+    const names = String(fullName || '').toLowerCase().split(/[^a-z]+/).filter(n => n.length >= 3);
+    const nm = names.find(n => low.includes(n));
+    if (nm) return 'it contains your name';
 
     const hit = BANNED.find(b => low.includes(b));
     if (hit) return `“${hit}” is one of the first things anyone would try`;
@@ -99,9 +121,9 @@ const CLOUD = (() => {
     /* What these two are for is aaaaaaaaaa and abababababab, not an honest run
        of words — "allsmalllettersok" has lll in it and is a perfectly good
        password. So this counts variety rather than banning a repeat. */
-    if (new Set(low).size < 5) return 'Too few different characters — mix it up a bit more';
-    if (/(.)\1{3,}/.test(p))   return 'Do not repeat one character four times over';
-    if (hasRun(low, 4))        return 'Do not use a run like 1234 or abcd';
+    if (new Set(low).size < 5) return 'it uses very few different characters';
+    if (/(.)\1{3,}/.test(p))   return 'it repeats one character four times over';
+    if (hasRun(low, 4))        return 'it has a run like 1234 or abcd in it';
     return null;
   }
 
@@ -235,11 +257,11 @@ const CLOUD = (() => {
      currentPw is asked for when somebody is changing a working password of
      their own accord. It is not asked for on the forced screen, because they
      proved who they were seconds earlier to reach it.                    */
-  async function changePassword(newPw, currentPw){
+  async function changePassword(newPw, currentPw, weakAccepted){
     const c = client(); if (!c) throw new Error('You need a connection');
     if (!profile) throw new Error('Not signed in');
 
-    const problem = pwProblem(newPw, profile.user_id);
+    const problem = pwProblem(newPw);
     if (problem) throw new Error(problem);
 
     if (currentPw != null){
@@ -251,7 +273,9 @@ const CLOUD = (() => {
 
     const { error } = await c.auth.updateUser({
       password: newPw,
-      data: { pw_set_at: new Date().toISOString() },
+      // weak_pw_accepted_at: they were told it was weak and chose it anyway.
+      data: { pw_set_at: new Date().toISOString(),
+              weak_pw_accepted_at: weakAccepted ? new Date().toISOString() : null },
     });
     if (error){
       /* Supabase can be set to demand a freshly proved identity before a
@@ -895,7 +919,7 @@ const CLOUD = (() => {
 
   return {
     client, emailFor, validId,
-    pwProblem, suggestPassword, needsPassword, changePassword,
+    pwProblem, pwWarning, suggestPassword, needsPassword, changePassword,
     setDevicePin, hasDevicePin, clearDevicePin, checkDevicePin, validPin,
     signIn, signOut, sessionOk, looksSignedOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects,
     pullProjects, saveProject, pushRecord, pullRecords, flush,

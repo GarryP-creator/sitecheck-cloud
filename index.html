@@ -462,7 +462,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   letter-spacing:.14em;text-transform:uppercase}
 .pwrow .peek:active{color:var(--hivis)}
 .pwhint{min-height:17px;margin:0 0 18px;font-size:12px;font-weight:600;color:#8D939A;text-align:left}
-.pwhint.bad{color:#FFB0A0}
+.pwhint.bad{color:#FFB0A0}.pwhint.warn{color:#B26A00}
 .pwhint.ok{color:#8FD6A0}
 /* On the dark screens the usual primary button is ink on ink — invisible.
    Hi-vis on ink is both legible and the right look for this app. */
@@ -1125,10 +1125,10 @@ function viewLogin(){
     <p class="by">by <b>WRM</b></p>
     <p class="strap">${STRAPLINE}</p>
 
-    <label class="uid">User ID</label>
+    <label class="uid">User ID or email</label>
     <input type="text" id="uid" class="uidbox" autocomplete="username"
            autocapitalize="none" autocorrect="off" spellcheck="false"
-           placeholder="e.g. DaviesK" value="${esc(state.uid||'')}"
+           placeholder="e.g. DaviesK or name@company.co.uk" value="${esc(state.uid||'')}"
            oninput="state.uid=this.value" ${dis}>
 
     <label class="uid">Password</label>
@@ -1280,7 +1280,7 @@ async function tryLogin(){
        "User IDs use letters, numbers..." is true and no help at all when what
        has actually happened is that something filled the box for you. */
     state.loginMsg = id.includes('@')
-      ? 'That is an email address — SiteCheck wants your User ID, the short one like DaviesK'
+      ? 'That does not look like a complete email address'
       : 'User IDs use letters, numbers, dots, hyphens or underscores';
     render(); return;
   }
@@ -1314,7 +1314,10 @@ async function tryLogin(){
         state.loginMsg = 'Too many attempts — locked for 3 minutes';
         setTimeout(()=>{ state.lockUntil = 0; state.fails = 0; render(); }, 3*60*1000);
       } else {
-        state.loginMsg = `Wrong User ID or password (${5-state.fails} left)`;
+        // A browser often fills in an email address where someone's User ID is
+        // a short name, so say so when an email was used.
+        state.loginMsg = `Wrong User ID or password (${5-state.fails} left)` +
+          (id.includes('@') ? '. If your User ID is a short name like DaviesK, use that instead.' : '');
       }
     }
     render();
@@ -1355,7 +1358,7 @@ function viewSetPw(){
 
     <div class="pwwhy"><b>${esc(who)}</b>
       The password you signed in with was a temporary one, and whoever set your
-      account up knows what it is. Choose your own now — at least 10 characters,
+      account up knows what it is. Choose your own now — at least 12 characters,
       and nobody else will be able to see it, WRM included.</div>
 
     <label class="uid">New password</label>
@@ -1365,7 +1368,7 @@ function viewSetPw(){
              placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" oninput="pwLive()">
       <button type="button" class="peek" onclick="peek('np',this)">Show</button>
     </div>
-    <p class="pwhint" id="nphint">Ten characters or more. Three words you will
+    <p class="pwhint" id="nphint">Twelve characters or more. Three words you will
       remember beats one clever one.</p>
 
     <label class="uid">Type it again</label>
@@ -1389,6 +1392,15 @@ function viewSetPw(){
   </div></div>`;
 }
 
+/* A weak password is the person's own choice to make, once they have been
+   told. Accepting it is recorded against their sign-in (weak_pw_accepted_at). */
+function confirmWeakPw(why){
+  return confirm('This is a weak password: ' + why + '.\n\n' +
+    'Your password protects your signature and the records you sign. A weak one is easier ' +
+    'for someone else to guess.\n\nPress OK to use it anyway (this will be noted), ' +
+    'or Cancel to choose a stronger one.');
+}
+
 /* Says what is wrong while it is typed rather than after it is submitted. */
 function pwLive(){
   const a = (document.getElementById('np')||{}).value || '';
@@ -1396,12 +1408,15 @@ function pwLive(){
   const h1 = document.getElementById('nphint');
   const h2 = document.getElementById('np2hint');
   const uid = (state.profile||{}).user_id || '';
+  const nm = (state.profile||{}).full_name || '';
 
   if (h1){
-    const problem = a ? CLOUD.pwProblem(a, uid) : null;
-    h1.textContent = !a ? 'Ten characters or more. Three words you will remember beats one clever one.'
-                   : problem || 'That will do nicely.';
-    h1.className = 'pwhint' + (!a ? '' : problem ? ' bad' : ' ok');
+    const problem = a ? CLOUD.pwProblem(a) : null;
+    const weak = a && !problem ? CLOUD.pwWarning(a, uid, nm) : null;
+    h1.textContent = !a ? 'Twelve characters or more. Three words you will remember beats one clever one.'
+                   : problem || (weak ? 'Weak: ' + weak + '. You can still use it, but a stronger one is safer.'
+                                      : 'That will do nicely.');
+    h1.className = 'pwhint' + (!a ? '' : problem ? ' bad' : weak ? ' warn' : ' ok');
   }
   if (h2){
     h2.textContent = !b ? ' ' : (a === b ? 'Matches.' : 'These two do not match yet.');
@@ -1415,14 +1430,16 @@ async function saveNewPw(){
   const uid = (state.profile||{}).user_id || '';
   const btn = document.getElementById('np_save');
 
-  const problem = CLOUD.pwProblem(a, uid);
+  const problem = CLOUD.pwProblem(a);
   if (problem){ toast(problem); return; }
   if (a !== b){ toast('The two do not match'); return; }
   if (!navigator.onLine){ toast('You need a connection to set a password'); return; }
+  const weak = CLOUD.pwWarning(a, uid, (state.profile||{}).full_name);
+  if (weak && !confirmWeakPw(weak)) return;
 
   if (btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
-    await CLOUD.changePassword(a);
+    await CLOUD.changePassword(a, null, !!weak);
     state.setPwMsg = '';
     toast('Password set — that is the one to use from now on');
     state.view = 'projects';
@@ -1549,8 +1566,8 @@ function openChangePw(){
              autocapitalize="none" autocorrect="off"></div>
 
     <div class="q"><label class="qt">New password</label>
-      <p class="guide">At least 10 characters. Not your User ID, and nothing
-        that reads like 1234 or aaa.</p>
+      <p class="guide">At least 12 characters. Three words you will remember work well.
+        You will be warned if it looks easy to guess.</p>
       <input type="password" id="cp_new" autocomplete="new-password"
              autocapitalize="none" autocorrect="off"></div>
 
@@ -1571,14 +1588,16 @@ async function saveChangePw(){
   const btn = document.getElementById('cp_save');
 
   if (!oldPw){ toast('Enter your current password'); return; }
-  const problem = CLOUD.pwProblem(a, uid);
+  const problem = CLOUD.pwProblem(a);
   if (problem){ toast(problem); return; }
   if (a !== b){ toast('The two new ones do not match'); return; }
   if (a === oldPw){ toast('That is the password you already have'); return; }
+  const weak = CLOUD.pwWarning(a, uid, (state.profile||{}).full_name);
+  if (weak && !confirmWeakPw(weak)) return;
 
   if (btn){ btn.disabled = true; btn.textContent = 'Working…'; }
   try {
-    await CLOUD.changePassword(a, oldPw);
+    await CLOUD.changePassword(a, oldPw, !!weak);
     closeSheet();
     toast('Password changed');
   } catch(e){
@@ -1962,9 +1981,12 @@ function editPlan(i){
       <input type="text" id="pl_note" value="${esc(c ? planNote(c.name) : '')}" placeholder="e.g. PO 4471, renews March"></div>
     ${c && c.plan && c.live > cur ? `<p class="sheetnote">They have more live sites than this. Nothing closes; they just can't open another until they're under it.</p>` : ''}
     <button class="btn go" id="pl_save" onclick="savePlanForm()">Save</button>
-    ${c ? `<div class="eyebrow" style="margin-top:18px">People at ${esc(c.name)}</div>
+    ${c ? `<div class="eyebrow" style="margin-top:18px">Users at ${esc(c.name)}</div>
+      <p class="sheetnote" style="margin:8px 0 4px">Users get their own sign-in to SiteCheck: they can open their
+      sites, fill in forms and see records, depending on their role. Contractors who only need to complete
+      an induction don't need to be users. Send them an induction link from <b>Inductions &amp; RAMS</b> instead.</p>
       <div id="pl_people">${state.users ? peopleRows(c.name) : '<p class="sheetnote">Loading…</p>'}</div>
-      <button class="btn ghost" onclick="addPersonFor(${esc(JSON.stringify(c.name))})">+ Add a person to ${esc(c.name)}</button>` : ''}`);
+      <button class="btn ghost" onclick="addPersonFor(${esc(JSON.stringify(c.name))})">+ Add a user to ${esc(c.name)}</button>` : ''}`);
   if (c && !state.users){
     CLOUD.listUsers().then(u => { state.users = u; state.usersAt = Date.now();
       const box = document.getElementById('pl_people'); if (box) box.innerHTML = peopleRows(c.name); }).catch(() => {});
@@ -2207,7 +2229,7 @@ async function loadPeopleOnce(){
 }
 function peopleRows(name){
   const list = companyPeople(name);
-  if (!list.length) return `<p class="sheetnote" style="margin:8px 0">Nobody added yet. Start with their client admin:
+  if (!list.length) return `<p class="sheetnote" style="margin:8px 0">No users yet. Start with their client admin:
     the person who will run SiteCheck for them.</p>`;
   return list.map(u => `<button class="row" onclick="editUser('${u.id}')">
       <span class="code">${esc(ROLE_CODES[u.role] || 'SITE')}</span>
@@ -2219,10 +2241,13 @@ function clientPeoplePanel(){
   if (!CLOUD.isSuper() || !state.client) return '';
   loadPeopleOnce();
   const n = companyPeople(state.client).length;
-  return `<div class="eyebrow">People at ${esc(state.client)} &middot; ${n}</div>
+  return `<div class="eyebrow">Users at ${esc(state.client)} &middot; ${n}</div>
     <div class="card" style="padding:4px 12px 12px">
+      <p class="sheetnote" style="margin:8px 0 4px">Users get their own sign-in to SiteCheck: they can open their
+      sites, fill in forms and see records, depending on their role. Contractors who only need to complete
+      an induction don't need to be users. Send them an induction link from <b>Inductions &amp; RAMS</b> instead.</p>
       ${state.users ? peopleRows(state.client) : '<p class="sheetnote">Loading…</p>'}
-      <button class="btn go" style="margin-top:10px" onclick="addPersonFor(${esc(JSON.stringify(state.client))})">+ Add a person to ${esc(state.client)}</button>
+      <button class="btn go" style="margin-top:10px" onclick="addPersonFor(${esc(JSON.stringify(state.client))})">+ Add a user to ${esc(state.client)}</button>
     </div>`;
 }
 function addPersonFor(name){
@@ -3416,7 +3441,7 @@ function viewUsers(){
     <div class="eyebrow">Accounts &middot; ${(state.users||[]).length}</div>
     ${rows || '<div class="empty"><b>No profiles yet</b></div>'}
     <div class="eyebrow">Add</div>
-    <button class="btn primary" onclick="newUser()">+ Add a person</button>
+    <button class="btn primary" onclick="newUser()">+ Add a user</button>
     ${sup ? `<div class="eyebrow">Settings</div>
     <button class="btn ghost" onclick="openEmailSettings()">Welcome email wording</button>` : ''}
   </main>`;
@@ -3633,10 +3658,13 @@ function userForm(u){
   const isNew = !u;
   state.accessDraftOriginal = new Set(state.accessDraft || []);
   state.accessAll = null;
-  openSheet(isNew ? 'Add a person' : 'Edit ' + u.user_id, `
+  openSheet(isNew ? 'Add a user' : 'Edit ' + u.user_id, `
+    ${isNew ? `<p class="sheetnote">This gives them their own sign-in to SiteCheck. For a contractor who only
+      needs to complete an induction, send an induction link from Inductions &amp; RAMS instead.</p>` : ''}
     <div class="q"><label class="qt">User ID</label>
-      <p class="guide">What they type to sign in. Letters, numbers, dots, hyphens or underscores.</p>
-      <input type="text" id="u_id" value="${esc(u?u.user_id:'')}" placeholder="e.g. DaviesK"
+      <p class="guide">What they type to sign in: either their email address, or a short name made of
+        letters, numbers, dots, hyphens or underscores. It can't be changed later.</p>
+      <input type="text" id="u_id" value="${esc(u?u.user_id:'')}" placeholder="e.g. DaviesK or dave@acme.co.uk"
              autocapitalize="none" autocorrect="off" ${u?'disabled':''}></div>
 
     <div class="q"><label class="qt">Full name</label>
@@ -3644,10 +3672,10 @@ function userForm(u){
 
     <div class="q"><label class="qt">${isNew ? 'Temporary password' : 'Reset their password'}</label>
       <p class="guide">${isNew
-        ? 'They use this once and are then made to choose their own. At least 10 characters.'
+        ? 'They use this once and are then made to choose their own. At least 12 characters.'
         : 'Only needed if they are locked out. You cannot look up the one they are using — it is not stored in readable form anywhere. Setting one here makes them choose a new one of their own at their next sign-in. Leave it blank to change nothing.'}</p>
       <input type="text" id="u_pw" autocapitalize="none" autocorrect="off" spellcheck="false"
-             placeholder="${isNew ? 'at least 10 characters' : 'leave blank to leave it alone'}">
+             placeholder="${isNew ? 'at least 12 characters' : 'leave blank to leave it alone'}">
       <button class="btn ghost" style="margin-top:8px" onclick="fillSuggested()">Suggest one</button></div>
 
     <div class="q"><label class="qt">Email (optional)</label>
@@ -3839,7 +3867,7 @@ async function saveUser(existingId){
   const company = CLOUD.isSuper() ? (clientBox ? clientBox.value.trim() : '') : (CLOUD.myClient() || '');
   const allSites = !!(document.getElementById('u_all') || {}).checked;
 
-  if (!CLOUD.validId(userId)){ toast('User ID: 3+ letters, numbers, dots, hyphens or underscores'); return; }
+  if (!CLOUD.validId(userId)){ toast('User ID: an email address, or 3+ letters, numbers, dots, hyphens or underscores'); return; }
   if (!name){ toast('Enter their full name'); return; }
   if (role === 'client_admin' && !company){ toast('A client admin needs a company'); return; }
   if (role === 'superuser' && company){ toast('Superusers are WRM staff — set the company to WRM'); return; }
@@ -3931,7 +3959,7 @@ const DEFAULT_WELCOME_BODY = [
   'User ID: *[userid]*',
   'Temporary password: *[password]*',
   '',
-  'Enter your User ID and that password. It works once: the app will then ask you to choose a password of your own, at least 10 characters long. Nobody at WRM can see what you choose.',
+  'Enter your User ID and that password. It works once: the app will then ask you to choose a password of your own, at least 12 characters long. Nobody at WRM can see what you choose.',
   '',
   'Five wrong attempts will lock you out for a few minutes.',
   '',
