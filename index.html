@@ -4829,22 +4829,56 @@ async function revokeInvite(id){
    the decision and opens the gate. */
 function reviewRams(contractorId){
   const c = (state.contractors||[]).find(x => x.id === contractorId); if (!c) return;
+  state.ramsDocs = []; state.ramsOpened = [];
   openSheet('RAMS — ' + c.name, `
-    <p class="sheetnote">Their files are in Documents, under
-      <b>RAMS &mdash; ${esc(c.name)}</b>. Read them there first.</p>
+    <p class="sheetnote">Open and read their files before you decide.</p>
+    <div id="rams_files" class="rows" style="margin-bottom:14px"><p class="sheetnote">Finding their files&hellip;</p></div>
     <p class="sheetnote">For a full review, complete <b>F05 Contractor RAMS &amp; Competence
       Review</b> against them. This just records the decision${c.gate_inductions
       ? ' and opens their induction links' : ''}.</p>
-    <div class="q"><label class="qt">Note (optional)</label>
+    <div class="q"><label class="qt">Note</label>
       <textarea id="r_note" placeholder="What was agreed, or what needs changing">${esc(c.rams_note||'')}</textarea>
       <p class="guide">Needed if you send them back: it is emailed to whoever sent the RAMS, with a new link.</p></div>
     <button class="btn go" onclick="setRams('${c.id}','accepted')">Accept</button>
     <button class="btn ghost" onclick="setRams('${c.id}','rejected')">Send back for changes</button>`);
+  loadRamsFiles(c);
+}
+/* The files they sent, filed by the induct function in "RAMS — <company>". */
+async function loadRamsFiles(c){
+  const box = () => document.getElementById('rams_files');
+  try {
+    const docs = await CLOUD.listDocuments(c.project_id || (state.site || {}).id);
+    const folder = ('RAMS — ' + c.name).toLowerCase();
+    state.ramsDocs = (docs || []).filter(d => String(d.folder || '').trim().toLowerCase() === folder);
+    if (!box()) return;
+    box().innerHTML = state.ramsDocs.length
+      ? state.ramsDocs.map((d, i) => `
+        <button class="row" onclick="openRamsDoc(${i})">
+          <span class="code">${esc((String(d.name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 4))}</span>
+          <span class="txt"><b>${esc(d.name || 'Document')}</b><small>${d.uploaded_at ? 'Sent ' + esc(uk(d.uploaded_at)) : ''}</small></span>
+          <span class="pill" id="rd_${i}" style="background:var(--ink);color:#fff">OPEN</span>
+        </button>`).join('')
+      : `<p class="sheetnote">No files found in Documents under <b>RAMS &mdash; ${esc(c.name)}</b>.
+           If they emailed them instead, check there before you accept.</p>`;
+  } catch(e){
+    if (box()) box().innerHTML = '<p class="sheetnote">Could not load their files. Check the connection, or look in Documents.</p>';
+  }
+}
+async function openRamsDoc(i){
+  const d = (state.ramsDocs || [])[i]; if (!d) return;
+  try {
+    window.open(await CLOUD.documentUrl(d.path), '_blank');
+    if (!state.ramsOpened.includes(i)) state.ramsOpened.push(i);
+    const tag = document.getElementById('rd_' + i);
+    if (tag){ tag.textContent = 'OPENED'; tag.className = 'pill go'; tag.removeAttribute('style'); }
+  } catch(e){ toast('Could not open that — check the connection'); }
 }
 
 async function setRams(id, status){
   const note = ((document.getElementById('r_note')||{}).value || '').trim();
   if (status === 'rejected' && !note){ toast('Add a note saying what needs changing'); return; }
+  if (status === 'accepted' && (state.ramsDocs || []).length && !(state.ramsOpened || []).length
+      && !confirm('You have not opened any of their files yet. Accept them anyway?')) return;
   try {
     const out = await CLOUD.review({ kind: 'rams', contractorId: id, decision: status, note });
     state.pendRams = (state.pendRams || []).filter(c => c.id !== id);
