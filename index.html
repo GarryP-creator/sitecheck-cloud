@@ -1046,7 +1046,75 @@ function render(){
   if (m && ['fill','record','records','list','site'].includes(v)) m.classList.add('two');
   if (v==='fill') mountFill();
   window.scrollTo(0,0);
+  histTrack();
 }
+
+/* ---- the browser's back button ----------------------------------------------
+   SiteCheck is one page that swaps screens, so on its own the back button
+   skipped the whole app and left the site. Each screen now goes into the
+   browser's history as it is shown, so Back goes to the previous screen.
+   Back with a pop-up open just closes the pop-up. Back from the first screen
+   asks once before leaving. Signed out, Back goes nowhere. */
+const NOHIST = new Set(['login', 'setpw', 'lock']);
+let HIST_KEY = null, HIST_ENTRY = null, HIST_POPPING = false, HIST_LEAVE_AT = 0;
+function histKey(){
+  return [state.view, state.site ? state.site.id : '',
+          state.view === 'record' && state.record ? state.record.id : '',
+          state.view === 'drill' ? (state.drill || '') : '',
+          state.view === 'list' ? (state.filter || '') : ''].join('|');
+}
+function histTrack(){
+  if (HIST_POPPING || NOHIST.has(state.view) || !window.history || !history.pushState) return;
+  const key = histKey();
+  if (key === HIST_KEY) return;
+  const entry = { sc: 1, v: state.view, site: state.site ? state.site.id : null,
+                  rec: state.record ? state.record.id : null, drill: state.drill || null, filter: state.filter || null };
+  try {
+    if (!history.state || !history.state.sc){
+      history.replaceState({ sc: 1, root: true }, '');   // the floor under the first screen
+    }
+    history.pushState(entry, '');
+  } catch(e){}
+  HIST_KEY = key; HIST_ENTRY = entry;
+}
+window.addEventListener('popstate', e => {
+  const s = e.state;
+  const stay = () => { try { if (HIST_ENTRY) history.pushState(HIST_ENTRY, ''); } catch(x){} };
+
+  if (!state.profile || NOHIST.has(state.view)){ stay(); return; }     // signed out: nowhere to go back to
+  if (document.getElementById('sheetwrap')){ closeSheet(); stay(); return; }
+  if (document.getElementById('acctmenu')){ closeAccount(); stay(); return; }
+  if (!s || !s.sc) return;                                              // already outside SiteCheck
+  if (s.root){
+    if (Date.now() - HIST_LEAVE_AT < 3000){ history.back(); return; }   // second press: let them go
+    HIST_LEAVE_AT = Date.now();
+    stay();
+    toast('Press back again to leave SiteCheck');
+    return;
+  }
+
+  HIST_POPPING = true;
+  try {
+    if (s.site && (!state.site || state.site.id !== s.site)){
+      const p = (state.projects || []).find(x => x.id === s.site);
+      if (p) state.site = p;
+    }
+    let v = s.v;
+    // Never step back into a form already sent, or a half-edited site: go to the site's screen.
+    if (v === 'fill' || v === 'site') v = state.site ? 'home' : 'projects';
+    if (v === 'record'){
+      const r = (state.records || []).find(x => x.id === s.rec);
+      if (r) state.record = r; else v = 'records';
+    }
+    if (v === 'drill') state.drill = s.drill;
+    if (v === 'list' && s.filter) state.filter = s.filter;
+    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors') && !state.site) v = 'projects';
+    if (state.view === 'site' && v !== 'site') state.packDraft = null;
+    state.view = v;
+    render();
+    HIST_KEY = histKey(); HIST_ENTRY = s;
+  } finally { HIST_POPPING = false; }
+});
 
 function shell(inner){
   const on = navigator.onLine;
