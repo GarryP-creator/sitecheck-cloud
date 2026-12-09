@@ -47,6 +47,7 @@ h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-
   font-size:13px;margin-bottom:16px}
 .banner.bad{background:#FBE3E7;border-color:var(--stop)}
 .banner.ok{background:#DFF0E4;border-color:var(--go)}
+.banner.warn{background:#FDF0DC;border-color:#E07B00}
 .banner b{display:block;margin-bottom:3px}
 .pack{white-space:pre-wrap}
 label.qt{display:block;font-weight:600;margin-bottom:6px}
@@ -299,6 +300,7 @@ function draw(){
                style="cursor:pointer;text-align:center">&#128206; Choose your files</label>
         <div class="files" id="filelist"></div>
         <button class="btn ghost" id="upbtn" onclick="sendRams()">Send these files</button>
+        <div id="ramsmsg"></div>
       </div>`;
   }
 
@@ -490,8 +492,11 @@ async function sendRams(){
     const files = [];
     for (const f of FILES) files.push({ name: f.name, type: f.type, data: await readFile(f) });
     await call('rams', { files });
-    btn.textContent = 'Sent — thank you';
-    toast('Your RAMS have been sent');
+    btn.textContent = 'Sent for approval — thank you';
+    toast('Your RAMS have been sent to the site manager for approval');
+    const m = $('#ramsmsg');
+    if (m) m.innerHTML = '<div class="banner ok"><b>Sent for approval</b>The site manager will check them. ' +
+      'If anything needs changing, you will get an email saying what, with a new link.</div>';
     FILES = [];
   } catch(e){
     toast(e.message);
@@ -533,11 +538,11 @@ async function submit(){
       visitor, selfie: SELFIE,
     });
     stopPhotoPoll();
-    stop('ok', 'Thank you — that is your induction done',
-      'It has been sent to ' + INFO.project.name + ' and recorded as ' + (r.ref||'') +
-      '. There is nothing else you need to do. ' + (GATE
+    stop('ok', 'Thank you — your induction has been sent for approval',
+      'It has gone to the site manager at ' + INFO.project.name + ' to approve, recorded as ' + (r.ref||'') +
+      '. ' + (GATE
         ? 'Go and see the site manager before you start work.'
-        : 'This link will not work again.'));
+        : 'If anything needs putting right, you will get an email saying what and a new link. This link will not work again.'));
   } catch(e){
     toast(e.message);
     btn.disabled = false; btn.textContent = 'Done — send my induction';
@@ -643,6 +648,19 @@ async function checkAlready(){
   const btn = $('#alreadybtn'); if (btn){ btn.disabled = true; btn.textContent = 'Looking…'; }
   try {
     const r = await call('check', { who });
+    if (r && r.found && r.status === 'pending'){
+      stop('warn', 'Waiting for approval' + (r.firstName ? ', ' + r.firstName : ''),
+        'Your induction for ' + INFO.project.name + ' has been received but not approved yet. ' +
+        'Please see the site manager before you start work.');
+      return;
+    }
+    if (r && r.found && r.status === 'rejected'){
+      stop('bad', 'Your induction was not approved',
+        'Please check your email for the reason and a new link, or see the site manager. You can also do your induction again below.');
+      const a = document.querySelector('#app .banner');
+      if (a) a.insertAdjacentHTML('afterend', '<button class="btn go" onclick="startGateInduction()">Start my induction</button>');
+      return;
+    }
     if (r && r.found){
       const when = r.at ? new Date(r.at).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '';
       stop('ok', 'Welcome back' + (r.firstName ? ', ' + r.firstName : ''),

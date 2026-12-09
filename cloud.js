@@ -363,6 +363,10 @@ const CLOUD = (() => {
      WRM managers are not tied to one client. */
   const myClient = () => (profile && (profile.client || '').trim()) || null;
   const canManagePeople = () => isSuper() || isClientAdmin();
+  // Who can approve inductions and RAMS: managers, client admins and WRM.
+  // The database and the review function check it again for each site.
+  const canApprove = () => !!profile && profile.active !== false
+    && ['manager', 'client_admin', 'superuser'].includes(profile.role);
   const canMakeProjects = () => !!profile && ['superuser','manager','client_admin'].includes(profile.role);
 
   /* --- projects ----------------------------------------------------------- */
@@ -456,6 +460,41 @@ const CLOUD = (() => {
     ]);
     return { pack: (d.count || 0) > 0, people: (p.count || 0) > 1, invites: (i.count || 0) > 0 };
   }
+  /* ---- approvals ---------------------------------------------------------
+     Decisions already made on inductions this person can see, and RAMS
+     waiting on any of their sites. Both limited by their access rules. */
+  async function listReviews(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('induction_reviews')
+      .select('record_id,project_id,decision,note,decided_by,decided_at').limit(5000);
+    return error ? [] : (data || []);
+  }
+  async function listPendingRams(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('contractors')
+      .select('id,project_id,name,rams_note,rams_required,gate_inductions,updated_at').eq('rams_status', 'submitted');
+    return error ? [] : (data || []);
+  }
+  /* Approve or reject, through the review function so a rejection can email
+     the reason and a fresh link. */
+  async function review(payload){
+    const c = client(); if (!c) throw new Error('You need a connection to do this');
+    const { data, error } = await c.functions.invoke('review', { body: payload });
+    if (error){
+      let msg = error.message || 'Could not save that';
+      try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch(e){}
+      throw new Error(msg);
+    }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
+  async function setMyApprovalEmails(v){
+    const c = client(); if (!c) throw new Error('You need a connection');
+    const { error } = await c.rpc('set_my_approval_emails', { v });
+    if (error) throw error;
+    if (profile){ profile.approval_emails = v; try { await DB.set('profile', profile); } catch(e){} }
+  }
+
   async function listNotes(){
     const c = client(); if (!c) return [];
     const { data, error } = await c.from('client_notes').select('*');
@@ -683,9 +722,9 @@ const CLOUD = (() => {
 
   /* A client admin's new people always join the client admin's company; the
      function enforces that whatever is sent here. */
-  const createUser  = (userId, password, fullName, email, role, sendWelcome, company, allSites) =>
+  const createUser  = (userId, password, fullName, email, role, sendWelcome, company, allSites, approvalEmails) =>
     callAdmin({ action:'create', userId, password, fullName, email, role, client: company || null,
-                allSites: !!allSites, sendWelcome:!!sendWelcome });
+                allSites: !!allSites, approvalEmails: approvalEmails || 'each', sendWelcome:!!sendWelcome });
   /* Name, email, role, active and (superusers only) company. Goes through the
      function because only superusers may write profiles directly. */
   const updateUser  = (id, fields) => callAdmin(Object.assign({ action:'update', id }, fields));
@@ -921,12 +960,13 @@ const CLOUD = (() => {
     client, emailFor, validId,
     pwProblem, pwWarning, suggestPassword, needsPassword, changePassword,
     setDevicePin, hasDevicePin, clearDevicePin, checkDevicePin, validPin,
-    signIn, signOut, sessionOk, looksSignedOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects,
+    signIn, signOut, sessionOk, looksSignedOut, restore, me, isSuper, isClientAdmin, myClient, canManagePeople, canMakeProjects, canApprove,
     pullProjects, saveProject, pushRecord, pullRecords, flush,
     startLive, stopLive,
     listUsers, saveProfile, createUser, updateUser, setPassword, setActive,
     getEmailSettings, saveEmailSettings, testEmail, sendWelcome,
-    listPlans, savePlan, listNotes, setupProgress, setProjectActive,
+    listPlans, savePlan, listNotes, setupProgress,
+    listReviews, listPendingRams, review, setMyApprovalEmails, setProjectActive,
     listChasers, saveChaser, deleteChaser, testChaser,
     listShares, listUserShares, share, unshare,
     listContractors, saveContractor, removeContractor,

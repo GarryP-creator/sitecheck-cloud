@@ -94,6 +94,8 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.apprbtns{display:flex;gap:10px;margin-top:12px}.apprbtns .btn,.apprbtns .btn+.btn{flex:1;margin:0}
+.banner.ok{background:#E3F2E8;border-color:var(--go)}.banner.bad{background:#FBE3E6;border-color:var(--stop)}
 .idcard{display:flex;gap:14px;align-items:flex-start;background:var(--paper,#fff);border:1.5px solid var(--ink);padding:12px;margin:0 0 14px}
 .idphoto{flex:0 0 110px;height:140px;background:var(--concrete,#eee);border-radius:6px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--ink-soft)}
 .idlines{flex:1;min-width:0}
@@ -897,8 +899,10 @@ async function boot(){
   }
 
   const prof = await CLOUD.restore();
+  if (prof && await idleTooLong()){ state.profile = prof; await signOutIdle(); return; }
   if (prof){
     state.profile = prof;
+    markActive(true);
     state.hasPin = pinSupported() ? await CLOUD.hasDevicePin() : false;
     // The allowances. Read-only, and a failure here must never stop the app
     // starting — worst case the limit is not shown.
@@ -1357,6 +1361,7 @@ async function tryLogin(){
   state.loginMsg = 'Checking…'; render();
   try {
     const prof = await CLOUD.signIn(id, p);
+    markActive(true);
     state.fails = 0;
     state.loginMsg = '';
 
@@ -1627,6 +1632,26 @@ function maybeOfferPin(){
 /* Changing a working password, by choice, from the account menu. Asks for the
    current one: otherwise an unattended unlocked phone is enough to take an
    account over. */
+function openApprovalEmails(){
+  const cur = (state.profile||{}).approval_emails || 'each';
+  const opts = [['each', 'Each time', 'An email as each induction or RAMS arrives'],
+                ['daily', 'Daily summary', 'One email each morning listing what is waiting'],
+                ['none', 'No emails', 'I will check SiteCheck myself']];
+  openSheet('Approval emails', `
+    <p class="sheetnote">How you hear about inductions and RAMS waiting for your approval.</p>
+    ${opts.map(([k, t, d]) => `<label class="pick"><input type="radio" name="apem" value="${k}"${k === cur ? ' checked' : ''}>
+        <span class="txt"><b>${t}</b><small>${d}</small></span></label>`).join('')}
+    <button class="btn go" onclick="saveApprovalEmails()">Save</button>`);
+}
+async function saveApprovalEmails(){
+  const v = (document.querySelector('input[name=apem]:checked') || {}).value || 'each';
+  try {
+    await CLOUD.setMyApprovalEmails(v);
+    if (state.profile) state.profile.approval_emails = v;
+    closeSheet(); toast('Approval emails: ' + EMAIL_MODES[v]);
+  } catch(e){ toast(String(e.message || e).slice(0, 110)); }
+}
+
 function openChangePw(){
   openSheet('Change your password', `
     <div class="q"><label class="qt">Current password</label>
@@ -1689,6 +1714,37 @@ function lockNow(){
   window.scrollTo(0,0);
 }
 
+/* ---- signed out after 3 days without use -----------------------------------
+   Most people use SiteCheck daily, so a sign-in left untouched for 3 days is
+   probably a forgotten device. "Use" means tapping or typing in the app, not
+   the app syncing quietly in a tab left open. Checked on opening, when the
+   app comes back into view, and every hour. Signing out keeps anything not
+   yet sent; it goes up after signing in again. */
+const IDLE_LIMIT_MS = 3 * 24 * 60 * 60 * 1000;
+async function markActive(now){
+  const t = Date.now();
+  if (!now && t - (state.lastActiveMark || 0) < 60 * 1000) return;   // at most once a minute
+  state.lastActiveMark = t;
+  try { await DB.set('lastActive', t); } catch(e){}
+}
+async function idleTooLong(){
+  try { const t = await DB.get('lastActive'); return !!t && Date.now() - t > IDLE_LIMIT_MS; }
+  catch(e){ return false; }
+}
+async function signOutIdle(){
+  try { await DB.del('lastActive'); } catch(e){}
+  await lock();
+  state.loginMsg = 'You were signed out because SiteCheck had not been used for 3 days. Please sign in again.';
+  render();
+}
+async function idleCheck(){
+  if (state.profile && !['login','setpw'].includes(state.view) && await idleTooLong()) await signOutIdle();
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+  document.addEventListener(ev, () => { if (state.profile) markActive(); }, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') idleCheck(); });
+setInterval(idleCheck, 60 * 60 * 1000);
+
 async function lock(){
   await CLOUD.signOut();
   // clear the User ID as well: leaving a name on screen tells the next person
@@ -1747,6 +1803,52 @@ function clientList(){
   return [...seen.entries()].sort((a,b) => a[0].localeCompare(b[0]));
 }
 
+/* ---- approvals -------------------------------------------------------------
+   Inductions sent from a link or the gate wait for a manager's approval
+   (answers.__approval.required, set by the induct function). RAMS wait while
+   their contractor's status is "submitted". Decisions come from
+   induction_reviews. Only managers, client admins and WRM approve. */
+const EMAIL_MODES = { each: 'Each time', daily: 'Daily summary', none: 'No emails' };
+async function loadApprovals(force){
+  if (!CLOUD.canApprove()) return;
+  if (state.apprLoading || (!force && state.apprAt && Date.now() - state.apprAt < 30000)) return;
+  state.apprLoading = true;
+  let changed = false;
+  try {
+    const [rv, rams] = await Promise.all([CLOUD.listReviews(), CLOUD.listPendingRams()]);
+    const reviews = {}; rv.forEach(x => { reviews[x.record_id] = x; });
+    changed = JSON.stringify(reviews) !== JSON.stringify(state.reviews || {})
+           || JSON.stringify(rams) !== JSON.stringify(state.pendRams || []);
+    state.reviews = reviews; state.pendRams = rams;
+    state.apprAt = Date.now();
+  } catch(e){}
+  state.apprLoading = false;
+  if (changed && ['projects', 'home', 'drill', 'record'].includes(state.view)) render();
+}
+function approvalOf(r){
+  if (!r || r.formId !== 'f06' || !(r.answers && r.answers.__approval && r.answers.__approval.required)) return 'none';
+  const d = (state.reviews || {})[r.id];
+  return d ? d.decision : 'pending';
+}
+function pendingInductions(ids){
+  return (state.records || []).filter(r => (!ids || ids.has(r.projectId)) && approvalOf(r) === 'pending')
+    .sort((a, b) => new Date(a.at) - new Date(b.at));
+}
+function pendingRamsFor(ids){
+  return (state.pendRams || []).filter(c => !ids || ids.has(c.project_id));
+}
+function approvalIds(){
+  if (state.drillSite) return new Set([state.drillSite]);
+  const st = (state.projects || []).filter(p => !state.client || clientOf(p) === state.client);
+  return new Set(st.map(p => p.id));
+}
+function approvalCount(ids){ return pendingInductions(ids).length + pendingRamsFor(ids).length; }
+function openApprovals(siteId){
+  state.drillSite = siteId || null;
+  loadApprovals(true);
+  openDrill('approvals');
+}
+
 function dashStats(client){
   const projects = (state.projects || []).filter(p => !client || clientOf(p) === client);
   const ids = new Set(projects.map(p => p.id));
@@ -1775,7 +1877,8 @@ function dashStats(client){
     overdue: of('overdue'), due: of('due'), current: of('current'), quiet, failed,
     failedItems: failed.reduce((n,r) => n + r.fails, 0),
     accidents: count('ac01', DASH.window), hazards: count('hz01', DASH.window),
-    inductions:count('f06', DASH.window),  talks:   count('tb01', DASH.window),
+    inductions:since(DASH.window).filter(r => r.formId === 'f06' && ['none', 'approved'].includes(approvalOf(r))).length,
+    talks:   count('tb01', DASH.window),
     signedWeek: since(7).length,
   };
 }
@@ -1882,6 +1985,25 @@ const DRILLS = {
       big:r.fails, unit:r.fails === 1 ? 'fail' : 'fails' })),
     empty:'Nothing has been marked fail in the last 30 days.' },
 
+  approvals: {
+    title:'Waiting for approval',
+    blurb:'Inductions and RAMS sent in by contractors. Nobody counts as inducted until their induction is approved.',
+    rows: () => {
+      const ids = approvalIds();
+      const name = id => ((state.projects || []).find(p => p.id === id) || {}).name || 'A site';
+      const ind = pendingInductions(ids).map(r => {
+        const g = (r.answers && r.answers.__gate) || {};
+        return { go:`openRecordById('${r.id}')`, code:'INDUCTION', head:r.by || 'Someone',
+          sub:`${esc(name(r.projectId))}${g.company ? ' · ' + esc(g.company) : ''} · ${ukd(r.at)}`,
+          big:daysSince(r.at) || 0, unit:'days' };
+      });
+      const rams = pendingRamsFor(ids).map(c => ({ go:`reviewRamsFrom('${c.id}')`, code:'RAMS', head:c.name,
+        sub:`${esc(name(c.project_id))}${c.updated_at ? ' · sent ' + ukd(c.updated_at) : ''}`,
+        big:c.updated_at ? (daysSince(c.updated_at) || 0) : 0, unit:'days' }));
+      return ind.concat(rams);
+    },
+    empty:'Nothing is waiting. New inductions and RAMS appear here as they arrive.' },
+
   quiet: {
     title:'Quiet sites',
     blurb:'Sites where nothing at all has been recorded for more than 14 days.',
@@ -1909,7 +2031,11 @@ const DRILLS = {
 };
 
 function openDrill(key){ state.drill = key; state.view = 'drill'; render(); }
-function closeDrill(){ state.drill = null; state.view = 'projects'; render(); }
+function closeDrill(){
+  const backToSite = state.drill === 'approvals' && state.drillSite;
+  state.drill = null; state.drillSite = null;
+  state.view = backToSite ? 'home' : 'projects'; render();
+}
 
 /* Opening a record from the dashboard also moves you into its project.
    Without this you land on a record with no current project behind it, and
@@ -1929,9 +2055,11 @@ function viewDrill(){
   if (!d) { state.view = 'projects'; return viewProjects(); }
   const st = dashStats(state.client);
   const rows = d.rows(st);
-  const where = st.client || 'All clients';
+  const siteOnly = state.drill === 'approvals' && state.drillSite
+    ? ((state.projects || []).find(p => p.id === state.drillSite) || {}).name : null;
+  const where = siteOnly || st.client || 'All clients';
 
-  return crumb('Dashboard', 'closeDrill()', where) + `<main class="wide">
+  return crumb(siteOnly ? 'Site' : 'Dashboard', 'closeDrill()', where) + `<main class="wide">
     <div class="eyebrow">${esc(d.title)}${rows.length ? ` &middot; ${rows.length}` : ''}</div>
     <p style="margin:-4px 0 14px;font-size:13px;color:var(--ink-soft);line-height:1.5">${esc(d.blurb)}</p>
     ${rows.length ? `<div class="rows">` + rows.map(r => `
@@ -2346,7 +2474,7 @@ function viewProjects(){
   }
 
   const cell = (key, n, title, sub) => `
-    <button class="cell ${n ? 'hot' : 'ok'}" onclick="openDrill('${key}')">
+    <button class="cell ${n ? 'hot' : 'ok'}" onclick="${key === 'approvals' ? 'openApprovals()' : `openDrill('${key}')`}">
       <i>${n}</i><b>${title}</b><small>${sub}</small>
       <span class="more">${n ? 'See the list' : 'Nothing to see'} &rsaquo;</span>
     </button>`;
@@ -2375,7 +2503,9 @@ function viewProjects(){
       <div class="bin">
         ${cell('overdue', st.overdue.length, 'Inspections overdue', 'No weekly check in 7 days')}
         ${cell('fails',   st.failedItems,    'Items marked fail',   'Last 30 days')}
-        ${cell('quiet',   st.quiet.length,   'Quiet sites',         'Nothing in 14 days')}
+        ${CLOUD.canApprove()
+          ? (loadApprovals(), cell('approvals', approvalCount(approvalIds()), 'Approvals waiting', 'Inductions and RAMS to check'))
+          : cell('quiet', st.quiet.length, 'Quiet sites', 'Nothing in 14 days')}
       </div>
       <div class="foot">
         <span class="dot" style="background:${st.overdue.length ? 'var(--hivis)' : 'var(--go)'}"></span>
@@ -2475,6 +2605,7 @@ const ICONS = {
   docs:'<path d="M4 4h9l3 3h4v13H4z"/><path d="M8 13h8M8 17h5"/>',
   history:'<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v5l3 2"/>',
   people:'<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/>',
+  approve:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.8"/>',
   visitor:'<path d="M4 7h16v13H4z"/><path d="M4 7l8-4 8 4"/><path d="M9 20v-5h6v5"/><path d="M12 11h.01"/>',
 };
 function viewHome(){
@@ -2603,6 +2734,8 @@ function tiles(){
       ${tile('Documents','PDFs, plans and registers',ICONS.docs,'#0B7285',"openDocs()", '')}
       ${tile('History','Every change, who and when',ICONS.history,'var(--ink-soft)',"openAudit()", '')}
       ${CLOUD.canMakeProjects() ? tile('Inductions &amp; RAMS','Send a link before they arrive',ICONS.visitor,'#6B21A8',"openVisitors()", '') : ''}
+      ${CLOUD.canApprove() ? (loadApprovals(), tile('Approvals','Inductions and RAMS to check',ICONS.approve,'#B26A00',
+          "openApprovals(state.site.id)", (n => n ? n + ' waiting' : 'None waiting')(approvalCount(new Set([state.site.id]))))) : ''}
 
       <button class="tile wide" onclick="go('site')">
         <div class="bar" style="background:var(--ink)"></div>
@@ -3444,6 +3577,10 @@ function toggleAccount(ev){
           <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/>
           <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>
         Sync now</button>
+      ${CLOUD.canApprove() ? `<button role="menuitem" onclick="closeAccount();openApprovalEmails()">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg>
+        Approval emails: ${esc(EMAIL_MODES[(state.profile||{}).approval_emails || 'each'])}</button>` : ''}
       <button role="menuitem" onclick="closeAccount();openChangePw()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
@@ -3764,6 +3901,12 @@ function userForm(u){
 
     <div id="u_access">${accessField(u)}</div>
 
+    <div class="q" id="u_apem_q"><label class="qt">Approval emails</label>
+      <p class="guide">For managers and client admins: how they hear about inductions and RAMS waiting for
+        their approval. They can change it themselves later from their account menu.</p>
+      <select id="u_apem">${Object.entries(EMAIL_MODES).map(([k, t]) =>
+        `<option value="${k}"${((u && u.approval_emails) || 'each') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+
     ${u && u.id !== (state.profile||{}).id ? `<div class="q"><label class="qt">Status</label>
       <select id="u_active"><option value="1"${u.active?' selected':''}>Active</option>
       <option value="0"${!u.active?' selected':''}>Deactivated — cannot sign in</option></select>
@@ -3951,7 +4094,8 @@ async function saveUser(existingId){
     const wantsWelcome = ((document.getElementById('u_welcome')||{}).value === '1') && !!email;
 
     if (!existingId){
-      const res = await CLOUD.createUser(userId, pw, name, email, role, wantsWelcome, company, allSites);
+      const apem = (document.getElementById('u_apem') || {}).value || 'each';
+      const res = await CLOUD.createUser(userId, pw, name, email, role, wantsWelcome, company, allSites, apem);
       if (res && res.id) await applyAccess(res.id, role);
       // The account is made either way. Whether the email got out is a separate
       // question, and the screen says which — so nobody assumes it arrived.
@@ -3979,6 +4123,7 @@ async function saveUser(existingId){
         active: activeBox ? activeBox.value === '1' : true };
       if (CLOUD.isSuper()) fields.client = company || null;
       fields.allSites = allSites;
+      fields.approvalEmails = (document.getElementById('u_apem') || {}).value || undefined;
       await CLOUD.updateUser(existingId, fields);
       await applyAccess(existingId, role);
 
@@ -4691,23 +4836,31 @@ function reviewRams(contractorId){
       Review</b> against them. This just records the decision${c.gate_inductions
       ? ' and opens their induction links' : ''}.</p>
     <div class="q"><label class="qt">Note (optional)</label>
-      <textarea id="r_note" placeholder="What was agreed, or what needs changing">${esc(c.rams_note||'')}</textarea></div>
+      <textarea id="r_note" placeholder="What was agreed, or what needs changing">${esc(c.rams_note||'')}</textarea>
+      <p class="guide">Needed if you send them back: it is emailed to whoever sent the RAMS, with a new link.</p></div>
     <button class="btn go" onclick="setRams('${c.id}','accepted')">Accept</button>
     <button class="btn ghost" onclick="setRams('${c.id}','rejected')">Send back for changes</button>`);
 }
 
 async function setRams(id, status){
-  const note = (document.getElementById('r_note')||{}).value || '';
+  const note = ((document.getElementById('r_note')||{}).value || '').trim();
+  if (status === 'rejected' && !note){ toast('Add a note saying what needs changing'); return; }
   try {
-    await CLOUD.saveContractor({
-      id, rams_status: status, rams_note: note.trim() || null,
-      rams_reviewed_by: (state.profile||{}).id,
-      rams_reviewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-    closeSheet(); await openVisitors();
-    toast(status === 'accepted' ? 'RAMS accepted' : 'Sent back for changes');
+    const out = await CLOUD.review({ kind: 'rams', contractorId: id, decision: status, note });
+    state.pendRams = (state.pendRams || []).filter(c => c.id !== id);
+    closeSheet();
+    if (state.view === 'drill') render(); else await openVisitors();
+    toast(status === 'accepted' ? 'RAMS accepted' :
+      out && out.emailed ? 'Sent back. The note and a new link were emailed to ' + out.to
+                         : 'Sent back for changes. ' + ((out && out.why) || ''));
   } catch(e){ toast(String(e.message||e).slice(0,110)); }
+}
+/* From the approvals list, where the site's contractors may not be loaded. */
+function reviewRamsFrom(id){
+  const c = (state.pendRams || []).find(x => x.id === id); if (!c) return;
+  state.contractors = state.contractors || [];
+  if (!state.contractors.some(x => x.id === id)) state.contractors.push(Object.assign({ rams_status: 'submitted' }, c));
+  reviewRams(id);
 }
 
 /* Jump to a record the server holds but this device may not have pulled yet. */
@@ -5623,6 +5776,46 @@ function inductionBlock(r){
     </div>
   </div>`;
 }
+/* Where an induction stands, and the Approve / Reject buttons for those who
+   can decide. */
+function approvalBlock(r){
+  const a = approvalOf(r);
+  if (a === 'none') return '';
+  loadApprovals();
+  const d = (state.reviews || {})[r.id];
+  if (a === 'pending'){
+    return `<div class="banner warn"><b>Waiting for approval</b>
+      ${esc(r.by)} is not counted as inducted until a manager approves this.
+      ${CLOUD.canApprove() ? `<div class="apprbtns">
+        <button class="btn go" onclick="decideInduction('${r.id}','approved')">Approve</button>
+        <button class="btn danger" onclick="rejectInduction('${r.id}')">Reject</button></div>` : ''}</div>`;
+  }
+  const when = d && d.decided_at ? uk(d.decided_at) : '';
+  return a === 'approved'
+    ? `<div class="banner ok"><b>Approved</b>${when ? 'On ' + esc(when) + '.' : ''}</div>`
+    : `<div class="banner bad"><b>Not approved</b>${d && d.note ? 'Reason: ' + esc(d.note) + '. ' : ''}${when ? 'On ' + esc(when) + '.' : ''}</div>`;
+}
+async function decideInduction(id, decision, note){
+  try {
+    const out = await CLOUD.review({ kind: 'induction', recordId: id, decision, note: note || '' });
+    state.reviews = state.reviews || {};
+    state.reviews[id] = { record_id: id, decision, note: note || null, decided_at: new Date().toISOString() };
+    closeSheet();
+    toast(decision === 'approved' ? 'Approved' :
+      out && out.emailed ? 'Not approved. The reason and a new link were emailed to ' + out.to
+                         : 'Not approved. ' + ((out && out.why) || ''));
+    render();
+  } catch(e){ toast(String(e.message || e).slice(0, 120)); }
+}
+function rejectInduction(id){
+  openSheet('Reject this induction', `
+    <p class="sheetnote">Say why, so they know what to put right. If they were sent a link, SiteCheck emails
+      them the reason and a new link to do it again.</p>
+    <div class="q"><label class="qt">Reason</label>
+      <textarea id="rj_note" placeholder="e.g. CSCS card has expired. Please bring a valid card."></textarea></div>
+    <button class="btn danger" onclick="(n => n ? decideInduction('${id}','rejected', n) : toast('Say why first'))((document.getElementById('rj_note').value||'').trim())">Reject and tell them</button>`);
+}
+
 /* The PDF is built on the device, so the photo has to be fetched first and
    handed over as an image. Without signal it simply goes without. */
 async function withInductionEvidence(r){
@@ -5663,6 +5856,7 @@ function viewRecord(){
       <span style="font-family:var(--mono);font-size:11px">${esc(r.ref)}</span>
     </div>
     ${inductionBlock(r)}
+    ${approvalBlock(r)}
     <div id="portalbox">${portalLine()}</div>
     <button class="btn primary" onclick="makePDF()">Download PDF</button>
     ${PAIR[r.formId] ? `<button class="btn ghost" onclick="combinedRAMS()">Download combined RAMS (PDF)</button>` : ''}
