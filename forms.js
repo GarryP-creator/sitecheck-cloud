@@ -294,6 +294,8 @@ const FORMS = [
       {id:'a5',type:'tel',text:'Contact number'},
     ]},
     {title:'What happened', items:[
+      {id:'b0',type:'select',text:'Category',options:['Accident','Incident','Near miss'],
+       guide:'Accident: someone was injured. Incident: no injury, but damage or a real risk. Near miss: no harm, but there could have been.'},
       {id:'b1',type:'date',text:'Date it happened'},
       {id:'b2',type:'text',text:'Time it happened (24hr)'},
       {id:'b3',type:'text',text:'Exact location on site'},

@@ -94,6 +94,29 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.accintro{background:var(--paper,#FAF8F3);border:1px solid var(--line,#D6D2C8);padding:20px 22px}
+.accintro h2{margin:0 0 10px;font-size:20px}.accintro p{margin:0 0 10px;line-height:1.5}
+.accwarn{color:var(--stop);font-weight:600}.accwarn a{color:inherit}
+.acccats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}
+.acccat{text-align:left;border:2px solid var(--line,#D6D2C8);background:#fff;padding:12px 14px;cursor:pointer;font:inherit;color:inherit}
+.acccat b{display:block;font-size:16px;margin-bottom:4px}.acccat span{font-size:13px;color:var(--ink-soft);line-height:1.4}
+.acccat.on{border-color:var(--stop);box-shadow:inset 0 0 0 1px var(--stop);background:#FFF5F5}
+.accsearch{width:100%;padding:12px 14px;margin:6px 0 12px;font:inherit;border:1px solid var(--line,#D6D2C8)}
+.acctable{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line,#D6D2C8)}
+.acctable th{text-align:left;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:12px 14px;border-bottom:1px solid var(--line,#D6D2C8)}
+.acctable td{padding:12px 14px;border-bottom:1px solid #EEE;vertical-align:top}
+.acctable td small{display:block;color:var(--ink-soft);margin-top:2px}
+.acctable tbody tr{cursor:pointer}.acctable tbody tr:hover,.acctable tbody tr:focus{background:#FBF7EC;outline:none}
+.pill.acc-accident{background:var(--stop);color:#fff}.pill.acc-incident{background:#B26A00;color:#fff}
+.pill.acc-nearmiss{background:#0B7285;color:#fff}.pill.acc-notset,.pill.acc-x{background:#888;color:#fff}
+@media (max-width:640px){
+  .acccats{grid-template-columns:1fr}
+  .acctable thead{display:none}.acctable,.acctable tbody,.acctable tr,.acctable td{display:block;width:100%}
+  .acctable tr{border-bottom:1px solid var(--line,#D6D2C8);padding:8px 0}
+  .acctable td{border:0;padding:4px 14px;display:flex;justify-content:space-between;gap:12px}
+  .acctable td::before{content:attr(data-l);font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;flex:none}
+  .acctable td:first-child{display:block}.acctable td:first-child::before{content:none}
+}
 .hzopen{display:block;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit;margin-bottom:14px}
 .hzcam{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;margin-top:8px}
 .apprbtns{display:flex;gap:10px;margin-top:12px}.apprbtns .btn,.apprbtns .btn+.btn{flex:1;margin:0}
@@ -1046,6 +1069,7 @@ function render(){
   if (v==='docs')     body = viewDocs();
   if (v==='audit')    body = viewAudit();
   if (v==='visitors') body = viewVisitors();
+  if (v==='accidents') body = viewAccidents();
   if (v==='chasers')  body = viewChasers();
   $('#app').innerHTML = shell(body);
   const m = $('main');
@@ -1114,7 +1138,7 @@ window.addEventListener('popstate', e => {
     }
     if (v === 'drill') state.drill = s.drill;
     if (v === 'list' && s.filter) state.filter = s.filter;
-    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors') && !state.site) v = 'projects';
+    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents') && !state.site) v = 'projects';
     if (state.view === 'site' && v !== 'site') state.packDraft = null;
     state.view = v;
     render();
@@ -1803,6 +1827,96 @@ function clientList(){
     if (c) seen.set(c, (seen.get(c) || 0) + 1);
   });
   return [...seen.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+}
+
+/* ---- accidents and incidents ---------------------------------------------
+   The tile opens a front screen: what to report and the three categories in
+   a line each, a button to raise one, and this site's reports underneath.
+   Records still holds everything; this is the accidents-only view. Who can
+   see whose reports is decided by the database, as for Records. */
+const ACC_CATS = [
+  ['Accident', 'Something unplanned that caused an injury to someone.'],
+  ['Incident', 'No injury, but property was damaged or there was a real risk worth recording.'],
+  ['Near miss', 'Nobody was hurt and nothing was damaged, but it could have caused harm.'],
+];
+function openAccidents(){
+  if (!state.site){ toast('Pick a site first'); go('projects'); return; }
+  state.accCat = null; state.accQ = '';
+  state.view = 'accidents'; render();
+}
+function accCategory(r){
+  const v = ((r.answers || {}).b0 || {}).v;
+  if (v) return v;
+  const t = ((r.answers || {}).b4 || {}).v || '';
+  return t === 'Injury' || t === 'Ill health' ? 'Accident' : t === 'Near miss' ? 'Near miss' : t ? 'Incident' : '';
+}
+function accWhen(r){
+  const a = r.answers || {};
+  const d = (a.b1 || {}).v, t = ((a.b2 || {}).v || '').trim();
+  if (!d) return uk(r.at);
+  const day = new Date(d + 'T12:00:00');
+  return (isNaN(day) ? d : day.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' })) + (t ? ' ' + t : '');
+}
+function accTimeOff(r){
+  const a = r.answers || {};
+  const days = Number((a.c6 || {}).v);
+  if (days > 0) return 'Yes, ' + days + ' day' + (days > 1 ? 's' : '');
+  const c5 = (a.c5 || {}).v || '';
+  if (/^No/.test(c5)) return 'Yes';
+  if (/^Yes/.test(c5)) return 'No';
+  return accCategory(r) === 'Accident' ? 'Not known' : 'No';
+}
+function pickAccCat(c){
+  state.accCat = c;
+  document.querySelectorAll('.acccat').forEach(b => b.classList.toggle('on', b.dataset.c === c));
+  const btn = document.getElementById('acc_go');
+  if (btn) btn.textContent = 'Raise ' + (c === 'Accident' ? 'an accident' : c === 'Incident' ? 'an incident' : 'a near miss');
+}
+async function raiseAccident(){
+  if (!state.accCat){ toast('Pick accident, incident or near miss first'); return; }
+  const cat = state.accCat;
+  await startForm('ac01');
+  if (state.view !== 'fill') return;
+  state.answers.b0 = { v: cat };
+  const el = document.getElementById('i_b0'); if (el) el.value = cat;
+  try { progress(); } catch(e){}
+}
+function viewAccidents(){
+  const site = state.site || {};
+  const q = (state.accQ || '').trim().toLowerCase();
+  const all = (state.records || []).filter(r => r.formId === 'ac01' && r.projectId === site.id)
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+  const list = q ? all.filter(r => (((r.answers || {}).a1 || {}).v + ' ' + accCategory(r) + ' ' + r.by + ' ' + r.title)
+    .toLowerCase().includes(q)) : all;
+  return crumb('Site', "go('home')", site.name || '') + `<main class="wide">
+    <section class="accintro">
+      <h2>Accidents, incidents and near misses</h2>
+      <p>Record every accident, incident and near miss on this site. That includes any injury, any near miss, and also:
+        <b>physical violence or threatening behaviour</b>, <b>vehicle collisions</b> and <b>thefts</b>.</p>
+      <p class="accwarn">Tell WRM straight away about any significant accident, and your insurers too. If anyone takes time
+        off work after an injury here, let WRM know immediately on <a href="tel:08452604242">0845 260 4242</a>.</p>
+      <div class="eyebrow" style="margin-top:18px">What are you reporting?</div>
+      <div class="acccats">${ACC_CATS.map(([c, d]) => `
+        <button class="acccat${state.accCat === c ? ' on' : ''}" data-c="${c}" onclick="pickAccCat('${c}')">
+          <b>${c}</b><span>${esc(d)}</span></button>`).join('')}</div>
+      <button class="btn danger" id="acc_go" onclick="raiseAccident()" style="margin-top:14px">Raise an accident, incident or near miss</button>
+    </section>
+
+    <div class="eyebrow" style="margin-top:26px">Reported on this site · ${all.length}</div>
+    ${all.length > 5 ? `<input class="accsearch" type="search" placeholder="Search by name or category"
+        value="${esc(state.accQ || '')}" oninput="state.accQ=this.value;clearTimeout(window.__accT);window.__accT=setTimeout(()=>{render();const s=document.querySelector('.accsearch');if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}},250)">` : ''}
+    ${list.length ? `<table class="acctable">
+      <thead><tr><th>Injured or involved</th><th>Date occurred</th><th>Category</th><th>Time off?</th></tr></thead>
+      <tbody>${list.map(r => `
+        <tr onclick="openRecord('${r.id}')" tabindex="0" onkeydown="if(event.key==='Enter')openRecord('${r.id}')">
+          <td data-l="Person"><b>${esc(((r.answers || {}).a1 || {}).v || 'Not named')}</b>
+            <small>${esc((((r.answers || {}).b5 || {}).v) || r.title || '')}</small></td>
+          <td data-l="Date">${esc(accWhen(r))}</td>
+          <td data-l="Category"><span class="pill acc-${(accCategory(r) || 'x').replace(/\s/g, '').toLowerCase()}">${esc(accCategory(r) || 'Not set')}</span></td>
+          <td data-l="Time off">${esc(accTimeOff(r))}</td>
+        </tr>`).join('')}</tbody></table>`
+      : `<div class="empty">${q ? 'Nothing matches that search.' : 'Nothing reported on this site yet. When an accident, incident or near miss is saved, it shows here.'}</div>`}
+  </main>`;
 }
 
 /* ---- hazards -----------------------------------------------------------------
@@ -2917,7 +3031,8 @@ function tiles(){
       ${tile('RAMS','Risk assessments &amp; method statements',ICONS.ra,'var(--warn)',"openList('ra')", FORMS.filter(f=>f.cat==='ra').length+' templates')}
       ${(loadClosures(), tile('Report a hazard','Spotted something? Take a photo',ICONS.hazard,'var(--stop)',"quickHazard()",
           (n => n ? n + ' open' : '~1 min')(openHazards(new Set([state.site.id])).length)))}
-      ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"startForm('ac01')",'')}
+      ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"openAccidents()",
+          (n => n ? n + ' reported' : '')((state.records || []).filter(r => r.formId === 'ac01' && r.projectId === state.site.id).length))}
       ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"startForm('tb01')",'')}
       ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
       ${tile('Reports','Download to a spreadsheet',ICONS.reports,'var(--duty)',"go('reports')", '')}
