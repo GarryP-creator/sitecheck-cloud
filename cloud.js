@@ -438,6 +438,7 @@ const CLOUD = (() => {
     const row = { client: String(plan.client || '').trim(), site_limit: Number(plan.site_limit),
                   plan_name: plan.plan_name || null,
                   address: plan.address || null, postcode: plan.postcode || null,
+                  feeds_wrm: !!plan.feeds_wrm, wrm_client_ref: plan.wrm_client_ref || null,
                   updated_at: new Date().toISOString() };
     const { error } = await c.from('client_plans').upsert(row);
     if (error) throw error;

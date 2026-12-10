@@ -94,6 +94,10 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.draftrow{display:flex;align-items:stretch;gap:0;padding:0}
+.draftopen{flex:1;display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:14px 16px;font:inherit;color:inherit;cursor:pointer}
+.draftdel{flex:none;width:52px;border:0;border-left:1px solid var(--line,#D6D2C8);background:none;font-size:24px;color:var(--ink-soft);cursor:pointer}
+.draftdel:hover{color:var(--stop)}
 .accintro{background:var(--paper,#FAF8F3);border:1px solid var(--line,#D6D2C8);padding:20px 22px}
 .accintro h2{margin:0 0 10px;font-size:20px}.accintro p{margin:0 0 10px;line-height:1.5}
 .accwarn{color:var(--stop);font-weight:600}.accwarn a{color:inherit}
@@ -1115,6 +1119,8 @@ window.addEventListener('popstate', e => {
   if (document.getElementById('sheetwrap')){ closeSheet(); stay(); return; }
   if (document.getElementById('acctmenu')){ closeAccount(); stay(); return; }
   if (!s || !s.sc) return;                                              // already outside SiteCheck
+  if (state.view === 'fill' && formHasAnswers()){ stay(); leaveForm(() => go(state.site ? 'home' : 'projects')); return; }
+  if (state.view === 'fill'){ deleteDraft(state.draftId); state.draftId = null; }
   if (s.root){
     if (Date.now() - HIST_LEAVE_AT < 3000){ history.back(); return; }   // second press: let them go
     HIST_LEAVE_AT = Date.now();
@@ -1820,6 +1826,16 @@ const agoText = ms => {
 };
 
 const clientOf = p => (p.client || '').trim();
+/* WRM's ID for a client or site is the number at the end of its WRM web
+   address (.../Clients/Home/View/1148, .../Sites/Home/View/2825). People may
+   type the number or paste the whole address: either way keep the number. */
+function wrmIdFrom(v){
+  const t = String(v || '').trim();
+  if (!t) return '';
+  if (!t.includes('/')) return t;          // typed: keep exactly as typed
+  const m = t.match(/(\d+)\s*\/?\s*$/);   // pasted address: the number at the end
+  return m ? m[1] : t;
+}
 function clientList(){
   const seen = new Map();
   (state.projects || []).forEach(p => {
@@ -1911,6 +1927,7 @@ function viewAccidents(){
       <button class="btn danger" id="acc_go" onclick="raiseAccident()" style="margin-top:14px">Raise an accident, incident or near miss</button>
     </section>
 
+    <div style="margin-top:22px">${draftsPanel(site.id, ACC_FORMS, 'Unfinished reports')}</div>
     <div class="eyebrow" style="margin-top:26px">Reported on this site · ${all.length}</div>
     ${all.length > 5 ? `<input class="accsearch" type="search" placeholder="Search by name or category"
         value="${esc(state.accQ || '')}" oninput="state.accQ=this.value;clearTimeout(window.__accT);window.__accT=setTimeout(()=>{render();const s=document.querySelector('.accsearch');if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}},250)">` : ''}
@@ -1926,6 +1943,133 @@ function viewAccidents(){
         </tr>`).join('')}</tbody></table>`
       : `<div class="empty">${q ? 'Nothing matches that search.' : 'Nothing reported on this site yet. When an accident, incident or near miss is saved, it shows here.'}</div>`}
   </main>`;
+}
+
+/* ---- drafts ------------------------------------------------------------------
+   Every form saves itself on the device as it is filled in, so a phone that
+   dies on a roof loses nothing. Leaving a started form asks whether to keep
+   it as a draft. Drafts are listed on the site screen (and accident drafts on
+   the accidents screen) to carry on later. Each draft has its own entry,
+   draft:<id>, and a small index, draftIndex, lists them. */
+async function loadDrafts(force){
+  if (state.draftsLoaded && !force) return;
+  state.draftsLoaded = true;
+  try {
+    let idx = (await DB.get('draftIndex')) || [];
+    // Drafts from before v63 were kept one per form type, as draft:<form id>.
+    for (const f of FORMS){
+      const old = await DB.get('draft:' + f.id);
+      if (old && old.answers && Object.keys(old.answers).length){
+        const id = crypto.randomUUID();
+        await DB.set('draft:' + id, { formId: f.id, answers: old.answers, projectId: old.projectId, at: old.at || Date.now() });
+        idx.push({ id, formId: f.id, projectId: old.projectId, title: recordTitle(f, old.answers), at: old.at || Date.now() });
+      }
+      if (old) await DB.del('draft:' + f.id);
+    }
+    idx = idx.filter(d => FORMS.some(f => f.id === d.formId));
+    await DB.set('draftIndex', idx);
+    state.drafts = idx;
+  } catch(e){ state.drafts = state.drafts || []; }
+  if (['home', 'accidents'].includes(state.view)) render();
+}
+async function writeDraftIndex(fn){
+  const idx = fn((await DB.get('draftIndex')) || []);
+  await DB.set('draftIndex', idx);
+  state.drafts = idx;
+}
+const formHasAnswers = () => Object.values(state.answers || {}).some(a => a && (
+  (a.v !== undefined && a.v !== '' && a.v !== null) || (a.rows && a.rows.length) || (a.photos && a.photos.length) || a.file || a.note));
+async function deleteDraft(id){
+  if (!id) return;
+  try { await DB.del('draft:' + id); await writeDraftIndex(idx => idx.filter(d => d.id !== id)); } catch(e){}
+}
+function draftsFor(siteId, forms){
+  return (state.drafts || []).filter(d => d.projectId === siteId && (!forms || forms.includes(d.formId)))
+    .sort((a, b) => b.at - a.at);
+}
+function draftRows(list){
+  return list.map(d => {
+    const f = FORMS.find(x => x.id === d.formId) || {};
+    const t = String(d.title || '');
+    const label = t && t !== f.title ? (t.startsWith((f.title || '') + ' (') ? t.slice(f.title.length + 2).replace(/\)$/, '') : t) : '';
+    return `<div class="row draftrow">
+      <button class="draftopen" onclick="resumeDraft('${d.id}')">
+        <span class="code">${esc(f.code || 'DR')}</span>
+        <span class="txt"><b>${esc(f.title || 'Form')}</b><small>${label ? esc(label) + ' · ' : ''}Last edited ${esc(uk(d.at))}</small></span>
+        <span class="pill" style="background:var(--ink);color:#fff">CARRY ON</span></button>
+      <button class="draftdel" onclick="confirmDeleteDraft('${d.id}')" aria-label="Delete this draft">&times;</button></div>`;
+  }).join('');
+}
+function draftsPanel(siteId, forms, heading){
+  loadDrafts();
+  const list = draftsFor(siteId, forms);
+  if (!list.length) return '';
+  return `<div class="eyebrow" style="margin-top:6px">${heading || 'Drafts'} · ${list.length}</div>
+    <p class="sheetnote" style="margin:4px 0 8px">Started but not completed. Only on this device.</p>
+    <div class="rows drafts">${draftRows(list)}</div>`;
+}
+function confirmDeleteDraft(id){
+  const d = (state.drafts || []).find(x => x.id === id); if (!d) return;
+  const f = FORMS.find(x => x.id === d.formId) || {};
+  openSheet('Delete this draft?', `
+    <p class="sheetnote"><b>${esc(f.title || 'Form')}</b>${d.title && d.title !== f.title ? ', ' + esc(d.title) : ''}, last edited ${esc(uk(d.at))}.
+      The answers will be gone for good.</p>
+    <button class="btn danger" onclick="deleteDraft('${id}').then(()=>{closeSheet();toast('Draft deleted');render();})">Delete draft</button>`);
+}
+async function resumeDraft(id){
+  const d = await DB.get('draft:' + id);
+  const f = d && FORMS.find(x => x.id === d.formId);
+  if (!f){ toast('That draft could not be opened'); await deleteDraft(id); render(); return; }
+  if (d.projectId && (!state.site || state.site.id !== d.projectId)){
+    const p = (state.projects || []).find(x => x.id === d.projectId);
+    if (p){ state.site = p; try { await set('current', p.id); } catch(e){} }
+  }
+  state.form = f; state.answers = d.answers || {}; state.sig = ''; state.draftId = id;
+  await loadFormPack(f);
+  state.view = 'fill'; render();
+  toast('Carrying on where you left off');
+}
+/* Leaving a form. Nothing typed: just go. Otherwise ask. `next` runs after. */
+function leaveForm(next){
+  if (!formHasAnswers()){
+    deleteDraft(state.draftId); state.draftId = null;
+    state.leaveOK = true; try { next(); } finally { state.leaveOK = false; }
+    return;
+  }
+  state.afterLeave = next;
+  openSheet('Leave this form?', `
+    <p class="sheetnote">You've started <b>${esc(state.form.title)}</b> but not completed it.</p>
+    <button class="btn go" onclick="leaveChoice('save')">Save as draft</button>
+    <p class="guide" style="margin:6px 0 14px">Find it under <b>Drafts</b> on the site screen and carry on later.</p>
+    <button class="btn danger" onclick="leaveChoice('discard')">Discard it</button>
+    <p class="guide" style="margin:6px 0 14px">The answers so far will be lost.</p>`, 'Keep going');
+}
+async function leaveChoice(how){
+  clearTimeout(draftTimer);
+  if (how === 'save'){ await writeDraftNow(); toast('Saved as a draft'); }
+  else { await deleteDraft(state.draftId); toast('Discarded'); }
+  state.draftId = null;
+  closeSheet();
+  const next = state.afterLeave; state.afterLeave = null;
+  state.leaveOK = true; try { if (next) next(); } finally { state.leaveOK = false; }
+}
+/* Put the saved answers back on screen when a draft is reopened. */
+function paintAnswers(){
+  state.form.sections.forEach(sec => sec.items.forEach(it => {
+    const a = state.answers[it.id]; if (!a) return;
+    if (it.type === 'check' || it.type === 'confirm'){
+      document.querySelectorAll(`button[onclick^="pick('${it.id}',"]`).forEach(b =>
+        b.setAttribute('aria-pressed', b.dataset.v === a.v ? 'true' : 'false'));
+      const q = document.querySelector(`button[onclick^="pick('${it.id}',"]`);
+      const n = q && q.closest('.q') && q.closest('.q').querySelector('.note input');
+      if (n && a.note) n.value = a.note;
+    } else if (it.type === 'photo'){
+      drawThumbs(it.id);
+    } else {
+      const el = document.getElementById('i_' + it.id);
+      if (el && a.v !== undefined && a.v !== null && typeof a.v !== 'object') el.value = a.v;
+    }
+  }));
 }
 
 /* ---- hazards -----------------------------------------------------------------
@@ -2450,7 +2594,7 @@ async function openPlans(){
         <span class="code">${lim == null ? '—' : c.live + '/' + lim}</span>
         <span class="txt"><b>${esc(c.name)}</b>
           <small>${c.plan ? esc(c.plan.plan_name || 'Custom') + ' · ' + lim + ' site' + (lim === 1 ? '' : 's') : 'No allowance set — not limited'}${
-            c.sites > c.live ? ' · ' + (c.sites - c.live) + ' finished' : ''}${c.plan && c.plan.postcode ? ' · ' + esc(c.plan.postcode) : ''}${planNote(c.name) ? ' · ' + esc(planNote(c.name)) : ''}</small></span>
+            c.sites > c.live ? ' · ' + (c.sites - c.live) + ' finished' : ''}${c.plan && c.plan.feeds_wrm ? ' · WRM client' + (c.plan.wrm_client_ref ? ' ' + esc(c.plan.wrm_client_ref) : '') : ''}${c.plan && c.plan.postcode ? ' · ' + esc(c.plan.postcode) : ''}${planNote(c.name) ? ' · ' + esc(planNote(c.name)) : ''}</small></span>
         ${!c.plan ? '<span class="pill stop">SET ONE</span>' : full ? '<span class="pill stop">FULL</span>' : '<span class="pill go">' + (lim - c.live) + ' FREE</span>'}
       </button>`;
     }).join('') : '<div class="empty"><b>No clients yet</b></div>'}`);
@@ -2476,6 +2620,18 @@ function editPlan(i){
       </select></div>
     <div class="q"><label class="qt">Live sites allowed</label>
       <input type="number" id="pl_limit" min="0" max="500" value="${cur}"></div>
+    <div class="q"><label class="qt">WRM client?</label>
+      <p class="guide">Yes for clients who also use WRM's online system: once the link to WRM is live, their
+        accidents and documents will go across to their WRM account automatically. No for clients who only use
+        SiteCheck: nothing leaves SiteCheck.</p>
+      <select id="pl_wrm" onchange="document.getElementById('pl_wrmref_q').style.display = this.value === '1' ? '' : 'none'">
+        <option value="0"${pl.feeds_wrm ? '' : ' selected'}>No, SiteCheck only</option>
+        <option value="1"${pl.feeds_wrm ? ' selected' : ''}>Yes, send to WRM</option>
+      </select></div>
+    <div class="q" id="pl_wrmref_q"${pl.feeds_wrm ? '' : ' style="display:none"'}><label class="qt">WRM client ID</label>
+      <p class="guide">The number at the end of the client's web address in WRM, e.g. 1148 in
+        .../Clients/Home/View/1148. You can paste the whole address.</p>
+      <input type="text" id="pl_wrmref" inputmode="numeric" value="${esc(pl.wrm_client_ref || '')}" placeholder="e.g. 1148"></div>
     <div class="q"><label class="qt">Registered address</label>
       <p class="guide">The address they gave WRM, for our records. Their sites keep their own addresses.</p>
       <textarea id="pl_addr" rows="3" placeholder="Unit 4, Mill Lane, Hinckley">${esc(pl.address || '')}</textarea></div>
@@ -2518,6 +2674,8 @@ async function savePlanForm(){
     await CLOUD.savePlan({ client: name, site_limit: limit, plan_name: v('pl_tier') || null,
       address: v('pl_addr').trim() || null,
       postcode: v('pl_pc').trim().toUpperCase().replace(/\s+/g, ' ') || null,
+      feeds_wrm: v('pl_wrm') === '1',
+      wrm_client_ref: v('pl_wrm') === '1' ? (wrmIdFrom(v('pl_wrmref')) || null) : null,
       note: v('pl_note').trim() || null });
     closeSheet(); toast(name + ' saved');
     if (isNewClient){
@@ -3034,6 +3192,7 @@ function tiles(){
   return `
     ${(n => n ? `<button class="banner bad hzopen" onclick="openHazardList(state.site.id)">
       <b>${n} hazard${n > 1 ? 's' : ''} still open on this site</b>Logged with nothing done yet. Tap to see ${n > 1 ? 'them' : 'it'}.</button>` : '')(openHazards(new Set([state.site.id])).length)}
+    ${draftsPanel(state.site.id)}
     <div class="eyebrow">Record something</div>
     <div class="tiles">
       ${tile('Forms','Checklists and inspections',ICONS.forms,'var(--duty)',"openList('checklist')", FORMS.filter(f=>f.cat==='checklist').length+' forms')}
@@ -3080,6 +3239,7 @@ function goHome(){
 }
 
 function go(v){
+  if (state.view === 'fill' && v !== 'fill' && !state.leaveOK){ leaveForm(() => go(v)); return; }
   // The pack picker edits a draft that only becomes real on Save. Leaving the
   // screen without saving must not carry it to the next project.
   if (state.view === 'site' && v !== 'site') state.packDraft = null;
@@ -3110,17 +3270,8 @@ async function startForm(id){
   state.form = FORMS.find(f=>f.id===id);
   state.answers = {};
   state.sig = '';
-
-  // pick up where they left off, if this form was interrupted
-  const draft = await DB.get('draft:' + id);
-  if (draft && draft.projectId === state.site.id && Object.keys(draft.answers||{}).length){
-    if (confirm('You have an unfinished ' + state.form.title + ' on this project. Carry on with it?')){
-      state.answers = draft.answers || {};
-      state.sig = draft.sig || '';
-    } else {
-      await DB.del('draft:' + id);
-    }
-  }
+  state.draftId = null;     // a new draft is made once something is typed
+  loadDrafts();
   await loadFormPack(state.form);
   state.view = 'fill';
   render();
@@ -3263,7 +3414,7 @@ function question(it, n){
     case 'talk':
       return `<div id="talkbox" class="wide">${talkPanel(state.answers.a1 && state.answers.a1.v)}</div>`;
     case 'risk':
-      ctrl = riskCtrl(id); break;
+      ctrl = riskCtrl(id, null, state.answers[id]); break;
     case 'repeat':
       ctrl = `<div id="rp_${id}"></div>
         <button class="btn ghost" style="margin-top:12px;padding:12px" onclick="addRow('${id}')">+ Add ${(it.rowLabel||'item').toLowerCase()}</button>`; break;
@@ -3586,18 +3737,21 @@ function shrink(file){
    there afterwards. Saved a second after you stop typing.               */
 let draftTimer = null;
 function saveDraft(){
-  if (!state.form) return;
+  if (!state.form || state.view !== 'fill') return;
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(async () => {
-    try {
-      await DB.set('draft:' + state.form.id, {
-        answers: state.answers, sig: state.sig,
-        projectId: (state.site||{}).id, at: Date.now(),
-      });
-      const el = document.getElementById('draftnote');
-      if (el) el.textContent = 'Saved on this device';
-    } catch(e){ console.warn('draft save failed', e); }
-  }, 900);
+  draftTimer = setTimeout(() => writeDraftNow().catch(e => console.warn('draft save failed', e)), 900);
+}
+async function writeDraftNow(){
+  if (!state.form || !formHasAnswers()) return;
+  if (!state.draftId) state.draftId = crypto.randomUUID();
+  const id = state.draftId, at = Date.now();
+  await DB.set('draft:' + id, { formId: state.form.id, answers: state.answers,
+    projectId: (state.site||{}).id, at });
+  const entry = { id, formId: state.form.id, projectId: (state.site||{}).id,
+    title: recordTitle(state.form, state.answers), at };
+  await writeDraftIndex(idx => idx.filter(d => d.id !== id).concat([entry]));
+  const el = document.getElementById('draftnote');
+  if (el) el.textContent = 'Saved on this device';
 }
 
 function progress(){
@@ -3710,12 +3864,12 @@ function mountFill(){
   state.form.sections.forEach(sec => sec.items.forEach(i => {
     if (i.type === 'repeat') renderRows(i.id);
   }));
+  try { paintAnswers(); } catch(e){ console.warn('could not repaint answers', e); }
   progress();
 }
 
 function confirmExit(){
-  // nothing is lost: the draft is already on the device
-  go('home');
+  leaveForm(() => go(state.site ? 'home' : 'projects'));
 }
 
 /* ---- submit ---- */
@@ -3800,7 +3954,8 @@ async function submitForm(){
     createdBy: (state.profile||{}).id,
     synced: 0,
   };
-  await DB.del('draft:' + f.id);
+  clearTimeout(draftTimer);
+  await deleteDraft(state.draftId); state.draftId = null;
   await saveNewRecord(rec, f);
 }
 
@@ -3835,7 +3990,17 @@ async function saveNewRecord(rec, f, savedMsg){
    The record is already safe by the time this runs, so nothing here is allowed
    to interrupt the person. It either works, or it queues, or it says why —
    and the record screen shows which.                                      */
+/* Does this record's client send to WRM? Off unless WRM has switched the
+   client on in Clients and allowances. A client with no allowance row yet is
+   treated as off: sending something by mistake is worse than sending it late. */
+function clientSendsToWRM(rec){
+  const name = ((rec && rec.site && rec.site.client) || clientOf(state.site || {}) || '').trim();
+  if (!name) return false;
+  const plan = (state.plans || []).find(p => (p.client || '').trim() === name);
+  return !!(plan && plan.feeds_wrm);
+}
 async function sendToPortal(rec){
+  if (!clientSendsToWRM(rec)){ state.portal = null; paintPortal(); return; }
   /* Deliberately no check against state.site here. A device that has not
      synced since the project was linked holds a stale copy, and would refuse
      to send something the server would happily accept. The server has the
@@ -6384,13 +6549,13 @@ function combineSelected(){
 }
 
 /* --- a simple bottom sheet, for choosing between records ---------------- */
-function openSheet(title, inner){
+function openSheet(title, inner, cancelLabel){
   const el = document.createElement('div');
   el.className = 'sheetwrap'; el.id = 'sheetwrap';
   el.innerHTML = `<div class="sheetbg" onclick="closeSheet()"></div>
     <div class="sheetbox" role="dialog" aria-modal="true">
       <h3>${esc(title)}</h3>${inner}
-      <button class="btn ghost" onclick="closeSheet()">Cancel</button>
+      <button class="btn ghost" onclick="closeSheet()">${esc(cancelLabel || 'Cancel')}</button>
     </div>`;
   document.body.appendChild(el);
 }
@@ -6452,12 +6617,12 @@ function viewSite(){
            <p class="guide">${esc(CLOUD.myClient())} — sites you create belong to your company.</p></div>`
       : fld('client','Client','Client organisation')}
 
-    <div class="q"><label class="qt" for="s_wrmSiteRef">WRM client portal site</label>
-      <p class="guide">The site reference in the client portal, e.g. GPC-0001. Set it once
-        and every completed form on this project files itself there.
-        Leave it empty and nothing is sent.</p>
-      <input type="text" id="s_wrmSiteRef" value="${esc(s.wrmSiteRef||'')}" placeholder="GPC-0001">
-    </div>
+    ${CLOUD.isSuper() ? `<div class="q"><label class="qt" for="s_wrmSiteRef">WRM site ID</label>
+      <p class="guide">The number at the end of this site's web address in WRM, e.g. 2825 in
+        .../Sites/Home/View/2825. You can paste the whole address. Only used when the client is a WRM client
+        (Clients and allowances). Only WRM staff see this.</p>
+      <input type="text" id="s_wrmSiteRef" inputmode="numeric" value="${esc(s.wrmSiteRef||'')}" placeholder="e.g. 2825">
+    </div>` : ''}
 
     ${isNew ? '' : `
     <div class="eyebrow">Pre-arrival induction</div>
@@ -6487,6 +6652,7 @@ async function saveSite(){
   ['name','ref','address','client','wrmSiteRef'].forEach(k => {
     const box = $('#s_'+k); if (box) vals[k] = box.value.trim();
   });
+  if ('wrmSiteRef' in vals) vals.wrmSiteRef = wrmIdFrom(vals.wrmSiteRef);
   const notesBox = $('#s_notes');
   if (notesBox) vals.inductionNotes = notesBox.value.trim();
   vals.inductionDocs = state.packDraft || ((state.site||{}).inductionDocs || []);
