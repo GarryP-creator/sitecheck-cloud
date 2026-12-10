@@ -949,7 +949,7 @@ async function boot(){
       state.view = 'setpw';
       render();
     } else {
-      state.view = state.site ? 'home' : 'projects';
+      state.view = await openingView();
       render();
       syncNow(true);
       CLOUD.startLive(onLiveChange);
@@ -990,9 +990,15 @@ async function syncNow(quiet, full){
     const projects = await CLOUD.pullProjects();
     if (projects){
       state.projects = projects;
+      try { await set('projects', projects); } catch(e){}    // so the next start knows the sites straight away
       const cur = await get('current');
       state.site = projects.find(p => p.id === cur) || state.site;
       if (state.site && !projects.find(p => p.id === state.site.id)) state.site = null;
+      // Last time they were in a site, but the site list wasn't on the device yet.
+      if (state.openSiteWhenKnown){
+        state.openSiteWhenKnown = false;
+        if (state.site && state.view === 'projects'){ state.view = 'home'; render(); }
+      }
       // Forget downloaded records for sites this person can no longer see (a
       // site deleted, or access taken away). Only copies that are already on
       // the server are dropped, never work still waiting to go up, and only
@@ -1097,7 +1103,26 @@ function histKey(){
           state.view === 'drill' ? (state.drill || '') : '',
           state.view === 'list' ? (state.filter || '') : ''].join('|');
 }
+/* Where to open next time: the dashboard or the site you were in. Remembered
+   as you move about, so closing the tab or the app reopens the same place. */
+const SITE_VIEWS = new Set(['home', 'list', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
+let LAST_PLACE = null;
+function rememberPlace(){
+  if (state.openSiteWhenKnown) return;     // still waiting to open the site they were in
+  const place = SITE_VIEWS.has(state.view) ? 'site' : (state.view === 'projects' || state.view === 'drill') ? 'dashboard' : null;
+  if (!place || place === LAST_PLACE) return;
+  LAST_PLACE = place;
+  try { set('lastPlace', place); } catch(e){}
+}
+async function openingView(){
+  let place = null;
+  try { place = await get('lastPlace'); } catch(e){}
+  LAST_PLACE = place;
+  if (place === 'site' && !state.site){ state.openSiteWhenKnown = true; return 'projects'; }
+  return place === 'dashboard' || !state.site ? 'projects' : 'home';
+}
 function histTrack(){
+  rememberPlace();
   if (HIST_POPPING || NOHIST.has(state.view) || !window.history || !history.pushState) return;
   const key = histKey();
   if (key === HIST_KEY) return;
@@ -1355,7 +1380,7 @@ function passwordInstead(){
 
 async function afterUnlock(){
   if (CLOUD.needsPassword()){ state.view = 'setpw'; render(); return; }
-  state.view = state.site ? 'home' : 'projects';
+  state.view = await openingView();
   render();
   await syncNow(true);
   CLOUD.startLive(onLiveChange);
