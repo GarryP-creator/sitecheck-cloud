@@ -1834,6 +1834,8 @@ function clientList(){
    a line each, a button to raise one, and this site's reports underneath.
    Records still holds everything; this is the accidents-only view. Who can
    see whose reports is decided by the database, as for Records. */
+const ACC_FORMS = ['ac01', 'ac02', 'nm01'];
+const isAccident = r => r && ACC_FORMS.includes(r.formId);
 const ACC_CATS = [
   ['Accident', 'Something unplanned that caused an injury to someone.'],
   ['Incident', 'No injury, but property was damaged or there was a real risk worth recording.'],
@@ -1845,6 +1847,7 @@ function openAccidents(){
   state.view = 'accidents'; render();
 }
 function accCategory(r){
+  if (r.formId === 'ac02') return /^Yes/.test(((r.answers || {}).d2 || {}).v || '') ? 'Accident (RIDDOR)' : 'Accident';
   const v = ((r.answers || {}).b0 || {}).v;
   if (v) return v;
   const t = ((r.answers || {}).b4 || {}).v || '';
@@ -1859,6 +1862,11 @@ function accWhen(r){
 }
 function accTimeOff(r){
   const a = r.answers || {};
+  if (r.formId === 'nm01') return 'No';
+  if (r.formId === 'ac02'){
+    const t = (a.c10 || {}).v || '', how = ((a.c11 || {}).v || '').trim();
+    return t === 'Yes' ? 'Yes' + (how && !/^none$/i.test(how) ? ', ' + how : '') : t || 'Not known';
+  }
   const days = Number((a.c6 || {}).v);
   if (days > 0) return 'Yes, ' + days + ' day' + (days > 1 ? 's' : '');
   const c5 = (a.c5 || {}).v || '';
@@ -1875,8 +1883,9 @@ function pickAccCat(c){
 async function raiseAccident(){
   if (!state.accCat){ toast('Pick accident, incident or near miss first'); return; }
   const cat = state.accCat;
-  await startForm('ac01');
-  if (state.view !== 'fill') return;
+  // Accident: the full form, matching WRM. Incident or near miss: the short one.
+  await startForm(cat === 'Accident' ? 'ac02' : 'nm01');
+  if (state.view !== 'fill' || cat === 'Accident') return;
   state.answers.b0 = { v: cat };
   const el = document.getElementById('i_b0'); if (el) el.value = cat;
   try { progress(); } catch(e){}
@@ -1884,7 +1893,7 @@ async function raiseAccident(){
 function viewAccidents(){
   const site = state.site || {};
   const q = (state.accQ || '').trim().toLowerCase();
-  const all = (state.records || []).filter(r => r.formId === 'ac01' && r.projectId === site.id)
+  const all = (state.records || []).filter(r => isAccident(r) && r.projectId === site.id)
     .sort((a, b) => new Date(b.at) - new Date(a.at));
   const list = q ? all.filter(r => (((r.answers || {}).a1 || {}).v + ' ' + accCategory(r) + ' ' + r.by + ' ' + r.title)
     .toLowerCase().includes(q)) : all;
@@ -2161,7 +2170,7 @@ function dashStats(client){
     client, projects, sites, recs,
     overdue: of('overdue'), due: of('due'), current: of('current'), quiet, failed,
     failedItems: failed.reduce((n,r) => n + r.fails, 0),
-    accidents: count('ac01', DASH.window), hazards: count('hz01', DASH.window) + count('hz02', DASH.window),
+    accidents: count('ac01', DASH.window) + count('ac02', DASH.window) + count('nm01', DASH.window), hazards: count('hz01', DASH.window) + count('hz02', DASH.window),
     inductions:since(DASH.window).filter(r => r.formId === 'f06' && ['none', 'approved'].includes(approvalOf(r))).length,
     talks:   count('tb01', DASH.window),
     signedWeek: since(7).length,
@@ -2239,7 +2248,7 @@ function dashFigures(st){
 const recordDrill = (form, days, title, blurb, empty) => ({
   title, blurb, empty,
   rows: st => st.recs
-    .filter(r => (!form || r.formId === form) && new Date(r.at).getTime() > Date.now() - days*DAY_MS)
+    .filter(r => (!form || (Array.isArray(form) ? form.includes(r.formId) : r.formId === form)) && new Date(r.at).getTime() > Date.now() - days*DAY_MS)
     .sort((a,b) => new Date(b.at) - new Date(a.at))
     .map(r => {
       const d = new Date(r.at);
@@ -2298,7 +2307,7 @@ const DRILLS = {
       big:daysSince(s.lastAny), unit:'days' })),
     empty:'Something has been recorded on every site in the last fortnight.' },
 
-  incidents: recordDrill('ac01', DASH.window, 'Accidents and incidents',
+  incidents: recordDrill(['ac01', 'ac02', 'nm01'], DASH.window, 'Accidents and incidents',
     'Every accident, near miss and dangerous occurrence reported in the last 30 days.',
     'Nothing has been reported in the last 30 days.'),
   hazards: {
@@ -3032,7 +3041,7 @@ function tiles(){
       ${(loadClosures(), tile('Report a hazard','Spotted something? Take a photo',ICONS.hazard,'var(--stop)',"quickHazard()",
           (n => n ? n + ' open' : '~1 min')(openHazards(new Set([state.site.id])).length)))}
       ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"openAccidents()",
-          (n => n ? n + ' reported' : '')((state.records || []).filter(r => r.formId === 'ac01' && r.projectId === state.site.id).length))}
+          (n => n ? n + ' reported' : '')((state.records || []).filter(r => isAccident(r) && r.projectId === state.site.id).length))}
       ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"startForm('tb01')",'')}
       ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
       ${tile('Reports','Download to a spreadsheet',ICONS.reports,'var(--duty)',"go('reports')", '')}
@@ -3218,7 +3227,7 @@ function viewFill(){
 function question(it, n){
   const id = it.id;
   const head = `<span class="num">Q${String(n).padStart(2,'0')}</span>
-    <label class="qt" for="i_${id}">${esc(it.text)}</label>
+    <label class="qt" for="i_${id}">${esc(it.text)}${it.req ? ' <span class="req" title="Required">*</span>' : ''}</label>
     ${it.guide?`<p class="guide">${esc(it.guide)}</p>`:''}`;
   let ctrl = '';
   switch(it.type){
@@ -3721,7 +3730,29 @@ function recordTitle(form, answers){
   return `${form.title} (${short})`;
 }
 
+/* Questions marked req (the accident forms' WRM-required boxes) must be
+   answered before signing. Lists what is missing and jumps to the first. */
+function missingRequired(f){
+  const out = [];
+  f.sections.forEach(s => s.items.forEach(i => {
+    if (!i.req) return;
+    const a = state.answers[i.id] || {};
+    const has = (a.v !== undefined && String(a.v).trim() !== '') || (a.rows && a.rows.length) || (a.photos && a.photos.length) || a.file;
+    if (!has) out.push(i);
+  }));
+  return out;
+}
 async function submitForm(){
+  const miss = missingRequired(state.form);
+  if (miss.length){
+    openSheet('A few answers are still needed', `
+      <p class="sheetnote">These questions are required before you can sign.</p>
+      <div class="rows">${miss.map(i => `
+        <button class="row" onclick="closeSheet();const e=document.getElementById('i_${i.id}');if(e){e.scrollIntoView({block:'center'});e.focus();}">
+          <span class="txt"><b>${esc(i.text)}</b></span><span class="pill stop">NEEDED</span></button>`).join('')}</div>
+      <button class="btn primary" onclick="closeSheet()">Back to the form</button>`);
+    return;
+  }
   const by = $('#signedBy').value.trim();
   if(!by){ toast('Enter your name before completing'); $('#signedBy').focus(); return; }
   if(!state.sig){ toast('Tap the signature box to sign'); return; }
@@ -5667,7 +5698,7 @@ function viewReports(){
 
   const n = recs.length;
   const counts = {
-    ac: recs.filter(r => r.formId === 'ac01').length,
+    ac: recs.filter(r => ['ac01', 'ac02', 'nm01'].includes(r.formId)).length,
     hz: recs.filter(r => r.formId === 'hz01').length,
     ra: recs.filter(r => r.formId === 'ra01').length,
     tb: recs.filter(r => r.formId === 'tb01').length,
@@ -5873,7 +5904,7 @@ function sheetActions(){
 function sheetAccidents(){
   const rows = [['Date reported','Project','Reference','Person','Employer','Status','Date of event','Time',
                  'Location','Type','Kind of event','What happened','Body part','Injury','Treatment',
-                 'Continued working','Days lost','RIDDOR reportable','Date reported to HSE','HSE reference',
+                 'Continued working / time off','Days lost','RIDDOR reportable','Date reported to HSE','HSE reference',
                  'Immediate cause','Root cause','Action to prevent recurrence','Action owner','Due','Recorded by']];
   state.records.filter(r => r.formId === 'ac01').forEach(r => {
     const g = id => ansText(r, id);
@@ -5881,6 +5912,21 @@ function sheetAccidents(){
       g('b3'), g('b4'), g('b5'), g('b6'), g('c1'), g('c2'), g('c3'),
       g('c5'), g('c6'), g('d2'), D(g('d3')), g('d4'),
       g('e1'), g('e2'), g('e4'), g('e5'), D(g('e6')), r.by]);
+  });
+  // the WRM-matched forms (v61) into the same columns
+  const both = (a, b) => [a, b].filter(Boolean).join(': ');
+  state.records.filter(r => r.formId === 'ac02').forEach(r => {
+    const g = id => ansText(r, id);
+    rows.push([D(r.at), projName(r), r.ref, g('a1'), g('a3'), g('a4'), D(g('b1')), g('b2'),
+      both(g('b4'), g('b3')), 'Accident', g('b5'), g('b7'), both(g('c3'), g('c4')), both(g('c1'), g('c2')), g('c5'),
+      g('c10'), g('c11'), g('d2'), D(g('d3')), g('d4'),
+      g('b6'), '', g('d1'), '', '', r.by]);
+  });
+  state.records.filter(r => r.formId === 'nm01').forEach(r => {
+    const g = id => ansText(r, id);
+    rows.push([D(r.at), projName(r), r.ref, g('a1'), '', g('a4'), D(g('b1')), g('b2'),
+      g('b4'), g('b0') || 'Near miss', g('b5'), g('b7'), '', '', '',
+      '', '', '', '', '', '', '', g('d1'), '', '', r.by]);
   });
   return { name:'Accidents', widths:[18,24,24,22,22,16,14,10,26,14,26,60,18,34,24,18,10,24,16,16,40,40,40,18,14,18], rows };
 }

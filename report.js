@@ -130,9 +130,12 @@ const REPORT = (() => {
       const a = (r.answers || {})[id];
       return a && a.v != null && typeof a.v !== 'object' ? String(a.v) : '';
     };
-    const incidents = recs.filter(r => r.formId === 'ac01').map(r => ({
+    // ac01 = the old accident form; ac02 / nm01 = the WRM-matched forms (v61)
+    const incidents = recs.filter(r => ['ac01', 'ac02', 'nm01'].includes(r.formId)).map(r => ({
       at:new Date(r.at).getTime(), site:(r.site && r.site.name) || '',
-      kind:ans(r,'b4'), what:ans(r,'b5'), riddor:ans(r,'d2'), treatment:ans(r,'c3'), ref:r.ref,
+      kind: r.formId === 'ac01' ? ans(r,'b4') : r.formId === 'ac02' ? 'Injury' : (ans(r,'b0') || 'Near miss'),
+      what:ans(r,'b5'), riddor: r.formId === 'nm01' ? '' : ans(r,'d2'),
+      treatment: r.formId === 'ac01' ? ans(r,'c3') : r.formId === 'ac02' ? ans(r,'c5') : '', ref:r.ref,
     }));
     const hazards = recs.filter(r => r.formId === 'hz01' || r.formId === 'hz02').map(r => ({
       at:new Date(r.at).getTime(), site:(r.site && r.site.name) || '',

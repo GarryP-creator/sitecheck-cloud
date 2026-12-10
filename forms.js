@@ -282,7 +282,7 @@ const FORMS = [
   ]
 },
 {
-  id:'ac01', code:'AC', cat:'incident', titleFrom:'b5',
+  id:'ac01', code:'AC', cat:'incident', titleFrom:'b5', retired:true,
   title:'Accident / Incident Report',
   desc:'Injuries, near misses and dangerous occurrences',
   sections:[
@@ -346,6 +346,106 @@ const FORMS = [
     ]},
   ]
 },
+/* The Accident form from v61. Its questions and answer lists mirror Part 1 of
+   WRM's accident form, so each answer can go straight into its WRM box. An
+   item's `wrm` names that box; items without one travel in the PDF only.
+   Items marked req must be answered before the form can be signed: these are
+   the boxes WRM requires. KEEP: changing a wrm-linked item's answer list, or
+   removing one marked req, can stop reports being accepted by WRM. */
+{
+  id:'ac02', code:'AC', cat:'incident', titleFrom:'a1',
+  title:'Accident Report',
+  desc:'Someone has been injured',
+  sections:[
+    {title:'The injured person', items:[
+      {id:'a1',type:'text',text:'Name of the injured person',req:true,wrm:'InjuredParty'},
+      {id:'a2',type:'text',text:'Job title',wrm:'InjuredPartyTitle'},
+      {id:'a3',type:'text',text:'Employer'},
+      {id:'a4',type:'select',text:'Employment status',wrm:'InjuredPartyEmploymentStatus',
+       options:['Staff member','Contractor','Member of the public']},
+      {id:'a5',type:'tel',text:'Contact number',wrm:'InjuredPartyContactNumber'},
+      {id:'a6',type:'text',text:'Age (optional)',wrm:'InjuredPartyAge'},
+      {id:'a7',type:'text',text:'Shift start time (optional)',wrm:'InjuredPartyShiftStartTime'},
+      {id:'a8',type:'text',text:'Shift end time (optional)',wrm:'InjuredPartyShiftEndTime'},
+    ]},
+    {title:'What happened', items:[
+      {id:'b1',type:'date',text:'Date it happened',req:true,wrm:'DateOccurred'},
+      {id:'b2',type:'text',text:'Time it happened (24hr)',req:true,wrm:'TimeOccurred'},
+      {id:'b3',type:'select',text:'Where did the accident happen?',req:true,wrm:'AccidentLocation',
+       options:['At the location the injured party normally works at / attends','Elsewhere in your organisation - Please provide details',"At someone else's premises - Please provide details",'In a public place - Please provide details','At a pop up store - Please provide details','At an external event - Please provide details']},
+      {id:'b4',type:'text',text:'Exact location on site',wrm:'AccidentLocationDetails',
+       guide:'e.g. Level 2, east stairwell'},
+      {id:'b5',type:'select',text:'Cause of the accident',req:true,wrm:'CauseOfTheIncidentId',
+       options:['Aggression / Assault','Animal Bite / Sting','Chemical Substance','Contact with a sharp Object','Cutting','Dust / Fibre','Electric Shock','Equipment','Explosion','Exposure to Heat or cold','Fall from Height','Fire / Flame','Hand Tools','Inhalation / ingestion','Kitchen Equipment','Machinery','Medical Condition','Moving and handling','Needlestick','Road Traffic Accident','Slip or trip','Struck Against','Struck by moving / falling object','Other – Please specify']},
+      {id:'b6',type:'text',text:'Details of what caused it',wrm:'CauseOfTheIncidentDetails'},
+      {id:'b7',type:'textarea',text:'Describe what happened, in order',req:true,wrm:'Details',
+       guide:'Facts only. What the person was doing, what went wrong, what the outcome was. Avoid opinion or blame.'},
+      {id:'b8',type:'select',text:'Were they working alone?',wrm:'WasInjuredPartyWorkingAlone',options:['Yes','No','N/A']},
+      {id:'b9',type:'photo',text:'Photographs of the scene'},
+    ]},
+    {title:'Injury and treatment', items:[
+      {id:'c1',type:'select',text:'Type of injury',wrm:'TypeOfInjuryId',
+       options:['Allergic reaction','Amputation','Asphyxiation','Bruising','Burn','Concussion','Crush','Cut / Laceration','Dislocation','Fracture','Graze','Jarring','Loss of consciousness','Loss of sight','Multiple Injuries','Pain / Discomfort','Poisoning','Puncture Wound','Scald','Shock','Strain / Sprain','Swelling','Whiplash','Other – Please specify']},
+      {id:'c2',type:'text',text:'Details of the injury',wrm:'TypeOfInjuryDetails'},
+      {id:'c3',type:'select',text:'Part of the body injured',wrm:'PartOfTheBodyInjuredId',
+       options:['Abdomen','Ankle Right','Ankle Left','Arm Right','Arm Left','Back','Buttocks','Chest','Ear right','Ear left','Elbow Right','Elbow Left','Eye Right','Eye Left','Face (inc Nose and Mouth)','Foot Right – Inc Toes','Foot – Left – Inc Toes','Hand Right – Inc Fingers','Hand Left – Inc Fingers','Head','Hip','Knees Right','Knees Left','Leg Lower Right','Leg Lower Left','Neck','Shoulder Right','Shoulder Left','Thigh Right','Thigh Left','Multiple sites – please specify']},
+      {id:'c4',type:'text',text:'Details on the part of the body',wrm:'PartOfTheBodyInjuredDetails'},
+      {id:'c5',type:'textarea',text:'Was first aid given? If so, describe it',req:true,wrm:'FirstAidAdministered',
+       guide:'Write "None" if no first aid was given.'},
+      {id:'c6',type:'text',text:'Who gave first aid?',wrm:'FirstAiderName'},
+      {id:'c7',type:'select',text:'Taken from the accident to hospital by ambulance?',wrm:'WasTheInjuredPartyTakenToHospital',options:['Yes','No','Unsure']},
+      {id:'c8',type:'select',text:'Treated at hospital? (not counting tests)',wrm:'DidTheInjuredPartyReceiveTreatment',options:['Yes','No','Unsure']},
+      {id:'c9',type:'select',text:'Kept in hospital for more than 24 hours?',wrm:'WasTheInjuredPartyKeptInHospital24Hours',options:['Yes','No','Unsure']},
+      {id:'c10',type:'select',text:'Will they have time off because of the injury?',req:true,wrm:'WillTheInjuredPartyHaveTimeOff',options:['Yes','No','Unsure']},
+      {id:'c11',type:'text',text:'How much time will they be off work?',req:true,wrm:'HowMuchTimeWillTheInjuredPartyHaveOff',
+       guide:'e.g. 3 days, Not known yet, or None'},
+    ]},
+    {title:'Actions and RIDDOR', items:[
+      {id:'d1',type:'textarea',text:'What have you done straight away to stop it happening again?',req:true,wrm:'IncidentFurtherActions'},
+      {id:'d2',type:'select',text:'Is it reportable under RIDDOR?',req:true,wrm:'UnderRiddor',options:['No','Yes','Not sure']},
+      {id:'d3',type:'date',text:'Date reported to HSE (if reported)'},
+      {id:'d4',type:'text',text:'HSE reference number'},
+      {id:'d5',type:'select',text:'Has the risk assessment been reviewed or updated?',wrm:'HasRelevantActivityRiskAssessmentBeenReviewed',options:['Yes','No','N/A']},
+      {id:'d6',type:'select',text:'Have all staff been told about any changes needed?',wrm:'HaveAllStaffBeenMadeAware',options:['Yes','No','N/A']},
+      {id:'d7',type:'textarea',text:'Further actions required',wrm:'ActionForClient'},
+    ]},
+    {title:'Witnesses', items:[
+      {id:'f1',type:'repeat',rowLabel:'Witness',text:'Add each witness',wrm:'Witness1Name..Witness3Name',
+       columns:[
+         {id:'n',label:'Name',type:'text'},
+         {id:'c',label:'Contact',type:'text'},
+         {id:'s',label:'What they saw',type:'textarea'},
+       ]},
+    ]},
+  ]
+},
+/* Near misses and incidents: the short version, for when nobody was hurt.
+   WRM files these as "Near Miss / Incident" on the same accident form; its
+   required injury boxes are sent as None / No when it goes across. */
+{
+  id:'nm01', code:'NM', cat:'incident', titleFrom:'b7',
+  title:'Near Miss / Incident',
+  desc:'Nobody hurt: a near miss, or damage or a real risk',
+  sections:[
+    {title:'What happened', items:[
+      {id:'b0',type:'select',text:'Is this a near miss or an incident?',req:true,options:['Near miss','Incident'],
+       guide:'Near miss: no harm, but there could have been. Incident: no injury, but damage or a real risk.'},
+      {id:'b1',type:'date',text:'Date it happened',req:true,wrm:'DateOccurred'},
+      {id:'b2',type:'text',text:'Time it happened (24hr)',req:true,wrm:'TimeOccurred'},
+      {id:'b4',type:'text',text:'Where on site?',req:true,wrm:'AccidentLocationDetails',guide:'e.g. Loading bay, gate 2'},
+      {id:'b5',type:'select',text:'Cause',req:true,wrm:'CauseOfTheIncidentId',
+       options:['Aggression / Assault','Animal Bite / Sting','Chemical Substance','Contact with a sharp Object','Cutting','Dust / Fibre','Electric Shock','Equipment','Explosion','Exposure to Heat or cold','Fall from Height','Fire / Flame','Hand Tools','Inhalation / ingestion','Kitchen Equipment','Machinery','Medical Condition','Moving and handling','Needlestick','Road Traffic Accident','Slip or trip','Struck Against','Struck by moving / falling object','Other – Please specify']},
+      {id:'b7',type:'textarea',text:'What happened?',req:true,wrm:'Details'},
+      {id:'b9',type:'photo',text:'Photos'},
+    ]},
+    {title:'Who and what next', items:[
+      {id:'a1',type:'text',text:'Person involved (if anyone)',wrm:'InjuredParty',guide:'Leave blank if nobody was directly involved.'},
+      {id:'a4',type:'select',text:'Their employment status',wrm:'InjuredPartyEmploymentStatus',options:['Staff member','Contractor','Member of the public']},
+      {id:'d1',type:'textarea',text:'What was done straight away?',req:true,wrm:'IncidentFurtherActions'},
+    ]},
+  ]
+}
+,
 {
   id:'ra01', code:'RA', cat:'ra', orient:'landscape', reviewLog:true,
   signLabel:'Assessment provided by', titleFrom:'a1',
