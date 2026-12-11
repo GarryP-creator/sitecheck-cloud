@@ -1061,6 +1061,7 @@ function onLiveChange(){
   }, 600);
 }
 
+var RENDER_KEY = '';   // the screen last drawn, to tell a redraw from a move
 function render(){
   closeAccount();
   const v = state.view;
@@ -1086,11 +1087,16 @@ function render(){
   if (v==='accidents') body = viewAccidents();
   if (v==='hub') body = viewHub();
   if (v==='chasers')  body = viewChasers();
+  // Same screen redrawn (a folder opened, a list refreshed): keep their place.
+  // A different screen: start at the top.
+  const screen = histKey(), y = window.scrollY || 0, same = screen === RENDER_KEY;
+  RENDER_KEY = screen;
   $('#app').innerHTML = shell(body);
   const m = $('main');
   if (m && ['fill','record','records','list','site'].includes(v)) m.classList.add('two');
   if (v==='fill') mountFill();
-  window.scrollTo(0,0);
+  if (same){ window.scrollTo(0, y); requestAnimationFrame(() => { if (Math.abs((window.scrollY || 0) - y) > 2) window.scrollTo(0, y); }); }
+  else window.scrollTo(0,0);
   histTrack();
 }
 
