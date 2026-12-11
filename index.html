@@ -94,6 +94,10 @@ header.app{background:var(--ink);color:#fff}
 .acctwho{padding:12px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .acctver{padding:8px 12px 4px;font-size:11px;color:var(--ink-soft);font-family:var(--mono);border-top:1px solid var(--line);margin-top:6px}
 .acctver:empty{display:none}
+.hubhead{display:flex;align-items:center;gap:12px;margin-bottom:10px}.hubhead h2{margin:0}
+.hubbtn{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:12px}
+.hubcount{font-size:12px;letter-spacing:.04em;text-transform:none;font-weight:600;opacity:.75}
+.draftnote{color:var(--warn,#B26A00)}
 .draftrow{display:flex;align-items:stretch;gap:0;padding:0}
 .draftopen{flex:1;display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:14px 16px;font:inherit;color:inherit;cursor:pointer}
 .draftdel{flex:none;width:52px;border:0;border-left:1px solid var(--line,#D6D2C8);background:none;font-size:24px;color:var(--ink-soft);cursor:pointer}
@@ -220,7 +224,7 @@ main{max-width:600px;margin:0 auto;padding:16px 16px 120px}
   padding:14px;margin-bottom:10px;box-shadow:var(--shadow);
 }
 .row:active{background:#F1EFEA}
-.row .code{
+.row .code,.hubhead .code{
   font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;
   background:var(--ink);color:var(--hivis);padding:4px 6px;border-radius:3px;flex:0 0 auto;
 }
@@ -1080,6 +1084,7 @@ function render(){
   if (v==='audit')    body = viewAudit();
   if (v==='visitors') body = viewVisitors();
   if (v==='accidents') body = viewAccidents();
+  if (v==='hub') body = viewHub();
   if (v==='chasers')  body = viewChasers();
   $('#app').innerHTML = shell(body);
   const m = $('main');
@@ -1101,11 +1106,12 @@ function histKey(){
   return [state.view, state.site ? state.site.id : '',
           state.view === 'record' && state.record ? state.record.id : '',
           state.view === 'drill' ? (state.drill || '') : '',
-          state.view === 'list' ? (state.filter || '') : ''].join('|');
+          state.view === 'list' ? (state.filter || '') : '',
+          state.view === 'hub' ? (state.hubForm + ':' + state.hubTab) : ''].join('|');
 }
 /* Where to open next time: the dashboard or the site you were in. Remembered
    as you move about, so closing the tab or the app reopens the same place. */
-const SITE_VIEWS = new Set(['home', 'list', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
+const SITE_VIEWS = new Set(['home', 'list', 'hub', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
 let LAST_PLACE = null;
 function rememberPlace(){
   if (state.openSiteWhenKnown) return;     // still waiting to open the site they were in
@@ -1127,7 +1133,8 @@ function histTrack(){
   const key = histKey();
   if (key === HIST_KEY) return;
   const entry = { sc: 1, v: state.view, site: state.site ? state.site.id : null,
-                  rec: state.record ? state.record.id : null, drill: state.drill || null, filter: state.filter || null };
+                  rec: state.record ? state.record.id : null, drill: state.drill || null, filter: state.filter || null,
+                  hub: state.view === 'hub' ? [state.hubForm, state.hubTab, state.hubFrom] : null };
   try {
     if (!history.state || !history.state.sc){
       history.replaceState({ sc: 1, root: true }, '');   // the floor under the first screen
@@ -1144,7 +1151,7 @@ window.addEventListener('popstate', e => {
   if (document.getElementById('sheetwrap')){ closeSheet(); stay(); return; }
   if (document.getElementById('acctmenu')){ closeAccount(); stay(); return; }
   if (!s || !s.sc) return;                                              // already outside SiteCheck
-  if (state.view === 'fill' && formHasAnswers()){ stay(); leaveForm(() => go(state.site ? 'home' : 'projects')); return; }
+  if (state.view === 'fill' && formHasAnswers()){ stay(); leaveForm(backFromForm); return; }
   if (state.view === 'fill'){ deleteDraft(state.draftId); state.draftId = null; }
   if (s.root){
     if (Date.now() - HIST_LEAVE_AT < 3000){ history.back(); return; }   // second press: let them go
@@ -1169,7 +1176,8 @@ window.addEventListener('popstate', e => {
     }
     if (v === 'drill') state.drill = s.drill;
     if (v === 'list' && s.filter) state.filter = s.filter;
-    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents') && !state.site) v = 'projects';
+    if (v === 'hub'){ if (s.hub){ [state.hubForm, state.hubTab, state.hubFrom] = s.hub; } else v = 'home'; }
+    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
     if (state.view === 'site' && v !== 'site') state.packDraft = null;
     state.view = v;
     render();
@@ -2095,6 +2103,92 @@ function paintAnswers(){
       if (el && a.v !== undefined && a.v !== null && typeof a.v !== 'object') el.value = a.v;
     }
   }));
+}
+
+/* ---- form front screens --------------------------------------------------------
+   Tiles and form lists open a short front screen for each form instead of
+   starting it straight away: what it's for, "Start a new …", and "Drafts and
+   completed", which lists this site's drafts of that form (only on this
+   device) and its completed records, newest first. Completed records still go
+   into Documents as before. Accidents have their own front screen. */
+const HUB_INTRO = {
+  tb01: { noun: 'toolbox talk', short: 'Toolbox talks',
+    text: ['A short safety briefing for the team, usually 10 to 15 minutes, before or during work.',
+           'Pick a topic and SiteCheck gives you a prepared talk to read out, with questions to ask. Record who attended, what was raised and any actions. Or attach your own talk.'] },
+  f01: { noun: 'site set-up check', short: 'Site set-up checks',
+    text: ['Complete before works begin on any new site: notification and documents, site set-up, and emergency arrangements, then sign off.',
+           'Anything that fails is flagged on the record so it can be sorted before work starts.'] },
+  f02: { noun: 'weekly inspection', short: 'Weekly inspections',
+    text: ['A routine walk-round of the live site, once a week as a minimum.',
+           'Covers access and housekeeping, work at height, excavations and structures, plant, equipment and substances, and people, then your findings. Failed items are highlighted on the record and the dashboard.'] },
+  f03: { noun: 'CDM duty holder check', short: 'CDM duty holder checks',
+    text: ['Confirms the CDM 2015 appointments and duties are actually in place: the client\'s duties, design and pre-construction, and the construction phase.'] },
+  f04: { noun: 'welfare check', short: 'Welfare checks',
+    text: ['Checks the site welfare facilities against CDM 2015 Schedule 2: toilets and washing, showers, drinking water, changing, and rest facilities.'] },
+  f05: { noun: 'RAMS and competence review', short: 'RAMS and competence reviews',
+    text: ['A full review of a contractor\'s risk assessments, method statements and competence before they start on site.',
+           'For a quick accept or send-back of uploaded RAMS, use Approvals or Inductions & RAMS instead.'] },
+  f06: { noun: 'induction record', short: 'Induction records',
+    text: ['One record per person inducted in person on site.',
+           'Most inductions arrive through an emailed link or the gate QR code and are recorded automatically; use this when you induct someone face to face.'] },
+  ra01: { noun: 'risk assessment', short: 'Risk assessments',
+    text: ['An activity-based risk assessment: the hazards, who could be harmed, the controls, and the risk before and after (likelihood × severity).',
+           'Start from SiteCheck\'s activity library or write your own.'] },
+  ms01: { noun: 'method statement', short: 'Method statements',
+    text: ['The safe system of work for a specific task: scope and sequence of work, people and competence, plant, equipment and temporary works, materials, access and site controls, environment and waste, and emergency arrangements.',
+           'Ends with review and approval, and a record of who was briefed.'] },
+};
+const hubInfo = f => HUB_INTRO[f.id] || { noun: f.title.toLowerCase(), short: f.title, text: [f.desc || ''] };
+function openHub(id, from){
+  if (!state.site){ toast('Pick a site first'); go('projects'); return; }
+  if (id === 'hz01' || id === 'hz02') return quickHazard();
+  if (['ac01', 'ac02', 'nm01'].includes(id)) return openAccidents();
+  state.hubForm = id; state.hubTab = 'intro';
+  state.hubFrom = from || (state.view === 'list' ? state.filter : null);
+  loadDrafts();
+  state.view = 'hub'; render();
+}
+function hubCompleted(f){
+  return (state.records || []).filter(r => r.formId === f.id && r.projectId === (state.site || {}).id)
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+function viewHub(){
+  const f = FORMS.find(x => x.id === state.hubForm);
+  if (!f){ state.view = 'home'; return viewHome(); }
+  const info = hubInfo(f), site = state.site || {};
+  const drafts = draftsFor(site.id, [f.id]), done = hubCompleted(f);
+  const back = state.hubTab === 'list' ? ["state.hubTab='intro';render()", info.short]
+             : state.hubFrom ? [`openList('${state.hubFrom}')`, state.hubFrom === 'ra' ? 'RAMS' : 'Forms']
+             : ["go('home')", 'Site'];
+  if (state.hubTab !== 'list'){
+    return crumb(back[1], back[0], site.name || '') + `<main>
+      <section class="accintro hubintro">
+        <div class="hubhead"><span class="code">${esc(f.code)}</span><h2>${esc(f.title)}</h2></div>
+        ${info.text.filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')}
+        <p class="sheetnote">${countItems(f)} questions · signed and time-stamped when you complete it.</p>
+      </section>
+      <button class="btn go hubbtn" onclick="startForm('${f.id}')">Start a new ${esc(info.noun)}</button>
+      <button class="btn ghost hubbtn" onclick="state.hubTab='list';render()">
+        Drafts and completed <span class="hubcount">${drafts.length ? drafts.length + ' draft' + (drafts.length > 1 ? 's' : '') + ' · ' : ''}${done.length} completed</span></button>
+    </main>`;
+  }
+  return crumb(back[1], back[0], site.name || '') + `<main>
+    <h2 style="margin:0 0 4px">${esc(info.short)} at ${esc(site.name || 'this site')}</h2>
+    <p class="sheetnote" style="margin:0 0 18px">Completed ones are also kept in Documents.</p>
+    ${drafts.length ? `<div class="eyebrow">Drafts · ${drafts.length}</div>
+      <p class="sheetnote" style="margin:4px 0 8px">Started but not completed. Only on this device.</p>
+      <div class="rows drafts">${draftRows(drafts)}</div>` : ''}
+    <div class="eyebrow" style="margin-top:${drafts.length ? 22 : 0}px">Completed · ${done.length}</div>
+    ${done.length ? `<div class="rows">${done.map(r => `
+      <button class="row" onclick="openRecord('${r.id}')">
+        <span class="code">${esc(r.code || f.code)}</span>
+        <span class="txt"><b>${esc(r.title || f.title)}</b><small>${esc(uk(r.at))} · ${esc(r.by || '')} · ${esc(r.ref || '')}</small></span>
+        ${r.fails ? `<span class="pill stop">${r.fails} FAILED</span>` : ''}
+        <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg>
+      </button>`).join('')}</div>`
+      : `<div class="empty">None completed at this site yet.</div>`}
+    <button class="btn go hubbtn" style="margin-top:20px" onclick="startForm('${f.id}')">Start a new ${esc(info.noun)}</button>
+  </main>`;
 }
 
 /* ---- hazards -----------------------------------------------------------------
@@ -3178,7 +3272,7 @@ function results(){
   if (forms.length){
     out += `<div class="eyebrow">Forms &amp; templates &middot; ${forms.length}</div>`;
     out += forms.map(({f,qs}) => `
-      <button class="row hit" onclick="startForm('${f.id}')">
+      <button class="row hit" onclick="openHub('${f.id}')">
         <span class="code">${f.code}</span>
         <span class="txt"><b>${esc(f.title)}</b>
           <small>${qs.length ? mark(qs[0], q) + (qs.length>1?` &middot; +${qs.length-1} more`:'') : esc(f.desc)}</small></span>
@@ -3217,7 +3311,6 @@ function tiles(){
   return `
     ${(n => n ? `<button class="banner bad hzopen" onclick="openHazardList(state.site.id)">
       <b>${n} hazard${n > 1 ? 's' : ''} still open on this site</b>Logged with nothing done yet. Tap to see ${n > 1 ? 'them' : 'it'}.</button>` : '')(openHazards(new Set([state.site.id])).length)}
-    ${draftsPanel(state.site.id)}
     <div class="eyebrow">Record something</div>
     <div class="tiles">
       ${tile('Forms','Checklists and inspections',ICONS.forms,'var(--duty)',"openList('checklist')", FORMS.filter(f=>f.cat==='checklist').length+' forms')}
@@ -3226,7 +3319,8 @@ function tiles(){
           (n => n ? n + ' open' : '~1 min')(openHazards(new Set([state.site.id])).length)))}
       ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"openAccidents()",
           (n => n ? n + ' reported' : '')((state.records || []).filter(r => isAccident(r) && r.projectId === state.site.id).length))}
-      ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"startForm('tb01')",'')}
+      ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"openHub('tb01')",
+          (n => n ? n + ' draft' + (n > 1 ? 's' : '') : '')((loadDrafts(), draftsFor(state.site.id, ['tb01']).length)))}
       ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
       ${tile('Reports','Download to a spreadsheet',ICONS.reports,'var(--duty)',"go('reports')", '')}
       ${tile('Documents','PDFs, plans and registers',ICONS.docs,'#0B7285',"openDocs()", '')}
@@ -3270,7 +3364,7 @@ function go(v){
   if (state.view === 'site' && v !== 'site') state.packDraft = null;
   state.view=v; render();
 }
-function openList(cat){ state.filter=cat; state.view='list'; render(); }
+function openList(cat){ state.filter=cat; state.view='list'; loadDrafts(); render(); }
 
 /* ---- form list ---- */
 function viewList(){
@@ -3279,9 +3373,9 @@ function viewList(){
   return crumb('Home',"go('home')",label) + `<main>
     <div class="eyebrow">Choose a ${state.filter==='ra'?'template':'form'}</div>
     ${list.map(f=>`
-      <button class="row" onclick="startForm('${f.id}')">
+      <button class="row" onclick="openHub('${f.id}')">
         <span class="code">${f.code}</span>
-        <span class="txt"><b>${esc(f.title)}</b><small>${esc(f.desc)} · ${countItems(f)} questions</small></span>
+        <span class="txt"><b>${esc(f.title)}</b><small>${esc(f.desc)} · ${countItems(f)} questions${(n => n ? ` · <b class="draftnote">${n} draft${n > 1 ? 's' : ''}</b>` : '')(draftsFor((state.site || {}).id, [f.id]).length)}</small></span>
         <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg>
       </button>`).join('')}
   </main>`;
@@ -3893,8 +3987,15 @@ function mountFill(){
   progress();
 }
 
+function backFromForm(){
+  const f = state.form;
+  if (!state.site) return go('projects');
+  if (f && ['ac01', 'ac02', 'nm01'].includes(f.id)){ state.leaveOK = true; try { openAccidents(); } finally { state.leaveOK = false; } return; }
+  if (f && HUB_INTRO[f.id]){ state.leaveOK = true; try { openHub(f.id, state.hubFrom); } finally { state.leaveOK = false; } return; }
+  go('home');
+}
 function confirmExit(){
-  leaveForm(() => go(state.site ? 'home' : 'projects'));
+  leaveForm(backFromForm);
 }
 
 /* ---- submit ---- */
