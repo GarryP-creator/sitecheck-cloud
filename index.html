@@ -1819,6 +1819,12 @@ async function lock(){
   state.uid = ''; state.loginMsg = ''; state.setPwMsg = '';
   state.hasPin = false; state.locked = false; state.pinEntry = ''; state.lockMsg = '';
   state.fails = 0; state.lockUntil = 0;
+  // Signing back in always starts on their own home dashboard: not the client
+  // or site they had picked, and not a drill-down, record or form.
+  state.client = null; state.drill = null; state.drillSite = null; state.record = null;
+  state.hubForm = null; state.form = null; state.answers = {};
+  try { await set('lastPlace', 'dashboard'); } catch(e){}
+  LAST_PLACE = 'dashboard';
   state.view = 'login';
   render();
 }
