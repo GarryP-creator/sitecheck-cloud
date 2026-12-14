@@ -741,6 +741,126 @@ input.uidbox:focus{border-color:var(--hivis);outline:3px solid rgba(255,212,0,.3
   main.wide .rows{grid-template-columns:1fr 1fr}
   main.wide .figs{grid-template-columns:1fr 1fr}
 }
+
+/* =====================================================================
+   New look (v68)
+   Dashboards: what needs you, the figures, trends, then clients or sites
+   (into a folder once there are more than five). The site screen: three
+   big quick buttons, what needs you here, and four group tiles that open
+   to the screens behind them. Class names start nl- so nothing older
+   is restyled by accident.
+   ===================================================================== */
+:root{--nl-tile:#2B3035;--nl-tileInk:#F4F3EF;--nl-tileSoft:#B9BEC2;--nl-gold:#8A6500}
+main.nl{display:flex;flex-direction:column;gap:14px}
+@media (min-width:900px){ main.nl{max-width:1180px;padding:20px 26px 120px;gap:18px} }
+main.nl>.eyebrow{margin:8px 0 0}
+main.nl>.banner,main.nl>.gs{margin:0}
+.nl-bar{background:var(--plate);border:1px solid var(--line);border-left:5px solid var(--hivis);border-radius:4px;
+  padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:var(--shadow)}
+.nl-bar .l{display:flex;flex-direction:column;gap:1px;min-width:0}
+.nl-bar .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft);font-weight:700}
+.nl-bar h1{margin:0;font-size:24px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.nl-bar .ref{font-size:13px;color:var(--ink-soft);overflow-wrap:anywhere}
+.nl-back{font-weight:800;font-size:14px;color:var(--nl-gold);padding:0;min-height:30px;text-align:left;
+  display:inline-flex;align-items:center;gap:4px;align-self:flex-start}
+.nl-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto}
+.nl-btn{border:2px solid var(--ink);border-radius:3px;padding:9px 14px;font-size:12px;font-weight:800;
+  letter-spacing:.1em;text-transform:uppercase;min-height:44px}
+.nl-btn.y{background:var(--hivis);border-color:var(--hivis)}
+.nl-two{display:grid;grid-template-columns:5fr 7fr;gap:16px;align-items:start}
+.nl-needs{background:var(--plate);border:1px solid var(--line);border-top:4px solid var(--hivis);border-radius:10px;padding:14px 18px;box-shadow:var(--shadow)}
+.nl-needs h2{margin:0 0 4px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.nl-nrow{width:100%;display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);text-align:left}
+.nl-num{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:900;flex:none;font-size:15px}
+.nl-nt{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}.nl-nt b{font-size:15px}.nl-nt small{font-size:13px;color:var(--ink-soft)}
+.nl-go{font-size:13px;font-weight:800;color:#0B5F5F;white-space:nowrap}
+.nl-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-content:start}
+.nl-fig{min-height:124px;border-radius:10px;border-top:5px solid;background:var(--nl-tile);color:var(--nl-tileInk);
+  text-align:left;padding:13px 15px;display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+.nl-fig i{font-style:normal;font-size:38px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+.nl-fig b{font-size:14px;display:block}.nl-fig small{font-size:12px;color:var(--nl-tileSoft)}
+.nl-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.nl-q{min-height:120px;border-radius:10px;text-align:left;padding:16px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;box-shadow:var(--shadow)}
+.nl-q svg{width:30px;height:30px}
+.nl-q b{font-size:21px;font-weight:800;display:block}.nl-q small{font-size:13px;font-weight:600;opacity:.88}
+.nl-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-content:start}
+.nl-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.nl-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.nl-tile{min-height:150px;border-radius:10px;border-top:5px solid;background:var(--nl-tile);color:var(--nl-tileInk);
+  text-align:left;padding:15px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0}
+.nl-tile .top{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;
+  font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--nl-tileSoft);text-transform:uppercase}
+.nl-tile .top svg{width:32px;height:32px;flex:none}
+.nl-tile b{font-size:20px;font-weight:800;overflow-wrap:anywhere}.nl-tile small{font-size:13px;color:var(--nl-tileSoft)}
+.nl-card{min-height:140px;border-radius:10px;border:1px solid var(--line);background:var(--plate);text-align:left;
+  padding:15px 17px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;box-shadow:var(--shadow);min-width:0}
+.nl-card b{font-size:18px;font-weight:800;overflow-wrap:anywhere}.nl-card small{font-size:13px;color:var(--ink-soft)}
+.nl-badge{font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:4px 7px;background:var(--ink);color:var(--hivis)}
+.nl-add{min-height:140px;border-radius:10px;border:2px dashed var(--line);color:var(--ink-soft);font-weight:800;font-size:15px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px;text-align:center}
+.nl-add small{font-weight:500;font-size:12px}
+.nl-add[disabled]{opacity:.6;cursor:default}
+.nl-folderwrap{padding-top:15px}
+.nl-folder{position:relative;width:100%;min-height:140px;border-radius:0 10px 10px 10px;background:var(--nl-tile);color:var(--nl-tileInk);
+  text-align:left;padding:16px 20px;display:flex;align-items:center;gap:18px;grid-column:span 2}
+.nl-folder:before{content:"";position:absolute;left:0;top:-14px;width:130px;height:15px;background:var(--nl-tile);border-radius:9px 9px 0 0}
+.nl-folder svg{width:52px;height:52px;flex:none}
+.nl-folder .t{min-width:0}
+.nl-folder b{font-size:25px;font-weight:900;display:block}.nl-folder small{display:block;font-size:14px;color:var(--nl-tileSoft);margin-top:3px}
+.nl-folder em{display:block;font-style:normal;font-size:13px;font-weight:800;margin-top:4px}
+.nl-chev{font-size:28px;font-weight:800;color:var(--hivis);margin-left:auto}
+.nl-blurb{margin:0;font-size:15px;color:var(--ink-soft)}
+.nl-search{display:flex;align-items:center;gap:10px;background:var(--plate);border:2px solid var(--line);border-radius:9px;padding:0 14px;color:var(--ink-soft)}
+.nl-search:focus-within{border-color:var(--ink)}
+.nl-search input{flex:1;border:0;background:none;font-size:17px;font-weight:600;padding:13px 0;outline:none;min-width:0;margin:0}
+.nl-count{margin:0;font-size:13px;color:var(--ink-soft);font-weight:700}
+.nl-res{display:flex;flex-direction:column;gap:12px}
+.nl-empty{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--ink-soft)}
+.nl-more{align-self:flex-end;color:#0B5F5F;font-weight:800;font-size:14px;padding:4px 0}
+.nl-trends{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.nl-tr{min-width:0;border-radius:10px;border:1px solid var(--line);background:var(--plate);text-align:left;padding:13px 15px;
+  display:flex;flex-direction:column;gap:5px;box-shadow:var(--shadow)}
+.nl-tr .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.nl-tr b{font-size:14px}.nl-tr i{font-style:normal;font-size:29px;font-weight:900;line-height:1.05}
+.nl-tr small{font-size:12px;color:var(--ink-soft)}
+.nl-chg{font-size:12px;font-weight:800;white-space:nowrap}.nl-chg.good{color:#1E7A45}.nl-chg.bad{color:var(--stop)}.nl-chg.same{color:var(--ink-soft)}
+.nl-tr svg{width:100%;height:42px;display:block}
+.nl-period{display:flex;gap:6px}
+.nl-period button{border:1px solid var(--line);background:var(--plate);border-radius:20px;padding:7px 13px;font-weight:700;font-size:13px}
+.nl-period .on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.nl-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.nl-chart{background:var(--plate);border:1px solid var(--line);border-radius:10px;padding:15px 17px;box-shadow:var(--shadow);min-width:0}
+.nl-chart.full{grid-column:1 / -1}
+.nl-chart h3{margin:0 0 2px;font-size:16px}.nl-chart p{margin:0 0 10px;font-size:13px;color:var(--ink-soft)}
+.nl-chart svg{width:100%;height:190px;display:block}
+.nl-chart svg text{fill:var(--ink-soft);font-size:10px;font-weight:600}
+.nl-key{display:flex;gap:14px;font-size:12px;color:var(--ink-soft);margin-top:6px}
+.nl-key span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.nl-hbar{display:grid;grid-template-columns:minmax(110px,40%) 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:7px 0}
+.nl-hbar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nl-hbar .t{height:14px;border-radius:3px;background:#E4E1DA}.nl-hbar .t i{display:block;height:100%;border-radius:3px}
+.nl-none{font-size:13px;color:var(--ink-soft);margin:8px 0}
+@media (max-width:899px){
+  .nl-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nl-trends{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:700px){
+  .nl-two,.nl-charts{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .nl-bar{padding:10px 12px}.nl-bar h1{font-size:20px}
+  .nl-btns .nl-btn:not(.y){display:none}
+  .nl-figs{gap:8px}.nl-fig{min-height:88px;padding:9px 10px}.nl-fig i{font-size:26px}.nl-fig small{display:none}.nl-fig b{font-size:12px}
+  .nl-quick{grid-template-columns:1fr 1fr;gap:10px}.nl-q{min-height:108px;padding:12px 14px}.nl-q b{font-size:17px}
+  .nl-q:nth-child(3){grid-column:span 2;min-height:64px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
+  .nl-grid2{gap:10px}.nl-grid2 .nl-tile{min-height:118px;padding:12px 14px}.nl-grid2 .nl-tile b{font-size:17px}
+  .nl-grid4,.nl-grid3{grid-template-columns:1fr;gap:10px}
+  .nl-grid4 .nl-tile,.nl-grid3 .nl-tile{min-height:104px}
+  .nl-card,.nl-add{min-height:76px}
+  .nl-folder{grid-column:auto;min-height:96px;padding:14px 16px}.nl-folder b{font-size:20px}.nl-folder svg{width:40px;height:40px}
+  .nl-trends{gap:10px}.nl-tr{padding:11px}.nl-tr .h{flex-direction:column;gap:2px}.nl-tr i{font-size:24px}.nl-tr svg{height:34px}
+  .nl-chart svg{height:160px}
+}
 </style>
 
 <div id="app"></div>
@@ -1087,6 +1207,10 @@ function render(){
   if (v==='accidents') body = viewAccidents();
   if (v==='hub') body = viewHub();
   if (v==='chasers')  body = viewChasers();
+  if (v==='clients')  body = viewClients();
+  if (v==='sites')    body = viewSitesList();
+  if (v==='trends')   body = viewTrends();
+  if (v==='group')    body = viewGroup();
   // Same screen redrawn (a folder opened, a list refreshed): keep their place.
   // A different screen: start at the top.
   const screen = histKey(), y = window.scrollY || 0, same = screen === RENDER_KEY;
@@ -1113,15 +1237,17 @@ function histKey(){
           state.view === 'record' && state.record ? state.record.id : '',
           state.view === 'drill' ? (state.drill || '') : '',
           state.view === 'list' ? (state.filter || '') : '',
-          state.view === 'hub' ? (state.hubForm + ':' + state.hubTab) : ''].join('|');
+          state.view === 'hub' ? (state.hubForm + ':' + state.hubTab) : '',
+          ['projects', 'trends', 'sites', 'drill'].includes(state.view) ? (state.client || '') : '',
+          state.view === 'group' ? (state.group || '') : ''].join('|');
 }
 /* Where to open next time: the dashboard or the site you were in. Remembered
    as you move about, so closing the tab or the app reopens the same place. */
-const SITE_VIEWS = new Set(['home', 'list', 'hub', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
+const SITE_VIEWS = new Set(['home', 'group', 'list', 'hub', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
 let LAST_PLACE = null;
 function rememberPlace(){
   if (state.openSiteWhenKnown) return;     // still waiting to open the site they were in
-  const place = SITE_VIEWS.has(state.view) ? 'site' : (state.view === 'projects' || state.view === 'drill') ? 'dashboard' : null;
+  const place = SITE_VIEWS.has(state.view) ? 'site' : ['projects', 'drill', 'clients', 'sites', 'trends'].includes(state.view) ? 'dashboard' : null;
   if (!place || place === LAST_PLACE) return;
   LAST_PLACE = place;
   try { set('lastPlace', place); } catch(e){}
@@ -1140,7 +1266,8 @@ function histTrack(){
   if (key === HIST_KEY) return;
   const entry = { sc: 1, v: state.view, site: state.site ? state.site.id : null,
                   rec: state.record ? state.record.id : null, drill: state.drill || null, filter: state.filter || null,
-                  hub: state.view === 'hub' ? [state.hubForm, state.hubTab, state.hubFrom] : null };
+                  hub: state.view === 'hub' ? [state.hubForm, state.hubTab, state.hubFrom] : null,
+                  client: state.client || null, group: state.view === 'group' ? state.group : null };
   try {
     if (!history.state || !history.state.sc){
       history.replaceState({ sc: 1, root: true }, '');   // the floor under the first screen
@@ -1181,9 +1308,11 @@ window.addEventListener('popstate', e => {
       if (r) state.record = r; else v = 'records';
     }
     if (v === 'drill') state.drill = s.drill;
+    if ('client' in s && ['projects', 'trends', 'sites', 'drill', 'clients'].includes(v)) state.client = s.client;
+    if (v === 'group'){ if (s.group) state.group = s.group; else v = 'home'; }
     if (v === 'list' && s.filter) state.filter = s.filter;
     if (v === 'hub'){ if (s.hub){ [state.hubForm, state.hubTab, state.hubFrom] = s.hub; } else v = 'home'; }
-    if ((v === 'home' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
+    if ((v === 'home' || v === 'group' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
     if (state.view === 'site' && v !== 'site') state.packDraft = null;
     state.view = v;
     render();
@@ -2233,7 +2362,7 @@ async function loadClosures(force){
     state.closures = m; state.hzAt = Date.now();
   } catch(e){}
   state.hzLoading = false;
-  if (changed && ['projects', 'home', 'drill', 'record'].includes(state.view)) render();
+  if (changed && ['projects', 'home', 'group', 'drill', 'record', 'trends', 'sites', 'clients'].includes(state.view)) render();
 }
 function openHazardList(siteId){
   state.drillSite = siteId || null;
@@ -2392,7 +2521,7 @@ async function loadApprovals(force){
     state.apprAt = Date.now();
   } catch(e){}
   state.apprLoading = false;
-  if (changed && ['projects', 'home', 'drill', 'record'].includes(state.view)) render();
+  if (changed && ['projects', 'home', 'group', 'drill', 'record', 'trends', 'sites', 'clients'].includes(state.view)) render();
 }
 function approvalOf(r){
   if (!r || r.formId !== 'f06' || !(r.answers && r.answers.__approval && r.answers.__approval.required)) return 'none';
@@ -3055,107 +3184,6 @@ function addPersonFor(name){
   refreshAccess();
 }
 
-function viewProjects(){
-  const mine = state.projects || [];
-  const clients = clientList();
-  const st = dashStats(state.client);
-
-  if (!mine.length){
-    return `<main>
-      ${setupPanel() || `<div class="banner"><b>No sites yet</b>
-        ${CLOUD.canMakeProjects()
-          ? 'Set one up and every form you fill in will carry its details.'
-          : 'Nothing has been shared with you yet. Ask a manager to share a site with you.'}</div>`}
-      ${CLOUD.canMakeProjects() ? `<button class="btn primary" onclick="newProject()">+ New site</button>` : ''}
-      <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>
-    </main>`;
-  }
-
-  const cell = (key, n, title, sub) => `
-    <button class="cell ${n ? 'hot' : 'ok'}" onclick="${key === 'approvals' ? 'openApprovals()' : `openDrill('${key}')`}">
-      <i>${n}</i><b>${title}</b><small>${sub}</small>
-      <span class="more">${n ? 'See the list' : 'Nothing to see'} &rsaquo;</span>
-    </button>`;
-
-  const scopeName = esc(state.client || (clients.length === 1 ? clients[0][0] : 'All clients'));
-  const caret = `<svg class="caret" width="14" height="14" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>`;
-
-  return `<main class="wide">
-    ${setupPanel()}
-    <div class="scope">
-      ${clients.length > 1
-        ? `<button class="who" onclick="openClients()" title="Pick a client to look at">
-             <span class="lbl">Showing</span><b>${scopeName}</b>${caret}</button>`
-        : `<span class="who flat"><span class="lbl">Showing</span><b>${scopeName}</b></span>`}
-      <button class="act" onclick="openSites()"
-        title="Pick a site to work in">Sites &middot; ${st.sites.length}</button>
-      <button class="act go" onclick="managementReport()"
-        title="A report covering everything shown on this screen">Report</button>
-      <button class="act" onclick="go('reports')"
-        title="Spreadsheets of the underlying data">Data</button>
-    </div>
-
-    <div class="board">
-      <div class="bt"></div>
-      <div class="bin">
-        ${cell('overdue', st.overdue.length, 'Inspections overdue', 'No weekly check in 7 days')}
-        ${cell('fails',   st.failedItems,    'Items marked fail',   'Last 30 days')}
-        ${CLOUD.canApprove()
-          ? (loadApprovals(), cell('approvals', approvalCount(approvalIds()), 'Approvals waiting', 'Inductions and RAMS to check'))
-          : cell('quiet', st.quiet.length, 'Quiet sites', 'Nothing in 14 days')}
-      </div>
-      <div class="foot">
-        <span class="dot" style="background:${st.overdue.length ? 'var(--hivis)' : 'var(--go)'}"></span>
-        ${st.overdue.length
-          ? `${esc(st.overdue[0].p.name)} is the longest &mdash; ${st.overdue[0].days == null ? 'never inspected' : st.overdue[0].days + ' days'}`
-          : 'Every site inspected this week'}
-      </div>
-    </div>
-
-    <div class="strip">
-      ${[['incidents', st.accidents,  'Incidents'],
-         ['hazards',   (loadClosures(), openHazards(approvalIds()).length), 'Open hazards'],
-         ['inducted',  st.inductions, 'Inducted'],
-         ['talks',     st.talks,      'Talks'],
-         ['week',      st.signedWeek, 'Signed this week']]
-        .map(([k,n,label]) => `<button onclick="${k === 'hazards' ? 'openHazardList()' : `openDrill('${k}')`}"><i>${n}</i><span>${label}</span></button>`).join('')}
-    </div>
-
-    ${(() => {
-      const quiet = CLOUD.canMakeProjects() ? quietSites(state.client) : [];
-      if (!quiet.length) return '';
-      return `<div class="banner"><b>${quiet.length} site${quiet.length>1?'s have':' has'} had nothing for ${QUIET_DAYS} days</b>
-        ${esc(quiet.slice(0,4).map(p => p.name).join(', '))}${quiet.length>4 ? ' and others' : ''}.
-        If ${quiet.length>1?'they are':'it is'} finished, marking ${quiet.length>1?'them':'it'}
-        finished keeps every record and frees up ${quiet.length>1?'slots':'a slot'}.
-        <button class="pill act" style="margin-top:8px" onclick="openSites()">Open sites</button></div>`;
-    })()}
-
-    ${clientPeoplePanel()}
-    <div class="eyebrow">Where it stands</div>
-    ${dashFigures(st)}
-
-    ${CLOUD.canMakeProjects() ? (() => {
-      const a = allowanceFor(state.client);
-      const full = a && a.full;
-      return `<div class="eyebrow">Add</div>
-      ${allowanceStrip(a)}
-      ${full ? `<div class="banner"><b>Maximum sites reached</b>
-        ${esc(a.client)} is using all ${a.limit} sites on their plan. Mark a site that has
-        finished as finished to free one, or contact WRM about a bigger plan.</div>` : ''}
-      <button class="btn primary" ${full ? 'disabled' : ''} onclick="newProject()">
-        ${full ? 'Maximum sites reached' : '+ New project'}</button>`;
-    })() : ''}
-    <div class="eyebrow">Account</div>
-    <div class="row" style="pointer-events:none">
-      <span class="txt"><b>${esc((state.profile||{}).full_name || '')}</b>
-        <small>${esc((state.profile||{}).user_id || '')} &middot; ${esc((state.profile||{}).role || '')}</small></span>
-    </div>
-    <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>
-  </main>`;
-}
-
 /* One tooltip element, made once and moved about. Making one per hover is
    how you end up with a trail of them stuck on the page: moving between a
    bar's label and its track fires the event again, the reference to the
@@ -3206,36 +3234,517 @@ const ICONS = {
   approve:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.8"/>',
   visitor:'<path d="M4 7h16v13H4z"/><path d="M4 7l8-4 8 4"/><path d="M9 20v-5h6v5"/><path d="M12 11h.01"/>',
 };
-function viewHome(){
-  const today = state.records.filter(r=> new Date(r.at).toDateString()===new Date().toDateString()).length;
-  const opens = state.records.filter(r=> r.fails>0).length;
-  const s = state.site || {};
-  return `
-  <main>
-    ${installHint()}
-    <div class="projbar">
-      <div class="txt"><b>${esc(s.name||'No project selected')}</b>
-        <small>${esc([s.ref,s.address].filter(Boolean).join(' · ')||'Tap change to pick a project')}</small></div>
-      <button onclick="go('projects')">Change</button>
-      ${state.site && CLOUD.canMakeProjects() ? `<button onclick="openShare()">Share</button>` : ''}
+
+/* =====================================================================
+   New look (v68): dashboards, clients and sites lists, trends, the site
+   screen and its groups. Every number still opens the rows it counted,
+   through the same drill screens as before.
+   ===================================================================== */
+const SITE_FOLDER_FROM = 6;          // more than five sites: they go into a Sites folder
+const NL_ICONS = {
+  cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13.5" r="3"/>',
+  folder:'<path d="M3 6h6l2 2h10v11H3z"/>',
+  check:'<path d="M4 4h16v16H4z"/><path d="M8 12l3 3 5-6"/>',
+};
+const nlSvg = (inner, col, size) => `<svg width="${size || 30}" height="${size || 30}" viewBox="0 0 24 24" fill="none" stroke="${col}"
+  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const nlMulti = () => CLOUD.isSuper() || clientList().length > 1;
+const nlScopeIds = client => new Set((state.projects || []).filter(p => !client || clientOf(p) === client).map(p => p.id));
+
+function nlBar(title, back, backFn, ref, right, lbl){
+  return `<div class="nl-bar"><div class="l">
+    ${back ? `<button class="nl-back" onclick="${backFn}">&lsaquo; ${esc(back)}</button>` : ''}
+    ${lbl ? `<span class="lbl">${esc(lbl)}</span>` : ''}<h1>${esc(title)}</h1>${ref ? `<span class="ref">${esc(ref)}</span>` : ''}</div>
+    <div class="nl-btns">${right || ''}</div></div>`;
+}
+function nlNeeds(title, rows, clear){
+  const shown = rows.filter(r => r.n);
+  return `<section class="nl-needs"><h2>${esc(title)}</h2>${shown.length ? shown.map(r => `<button class="nl-nrow" onclick="${r.go}">
+    <span class="nl-num" style="background:${r.tint}">${r.n}</span><span class="nl-nt"><b>${esc(r.title)}</b><small>${esc(r.sub || '')}</small></span>
+    <span class="nl-go">${r.cta || 'View'} &rsaquo;</span></button>`).join('')
+    : `<div class="nl-nrow" style="cursor:default"><span class="nl-num" style="background:#BFE6CF">&#10003;</span>
+       <span class="nl-nt"><b>All clear</b><small>${esc(clear)}</small></span></div>`}</section>`;
+}
+const nlDays = n => n === 1 ? '1 day' : n + ' days';
+
+/* A site's state in a word, worst first: what the tile's corner says. */
+function nlSiteFlag(s, hz){
+  if (s.grade.key === 'overdue') return { text: s.days == null ? 'NO INSPECTION YET' : 'OVERDUE', col: '#C8102E' };
+  if (hz) return { text: hz + ' OPEN HAZARD' + (hz > 1 ? 'S' : ''), col: '#E07B00' };
+  if (s.grade.key === 'due') return { text: 'DUE', col: '#E0B400' };
+  return { text: 'ALL CLEAR', col: '#2FB36B' };
+}
+function nlSiteRows(client){
+  const st = dashStats(client);
+  const hz = {};
+  openHazards(nlScopeIds(client)).forEach(r => { hz[r.projectId] = (hz[r.projectId] || 0) + 1; });
+  const rank = { overdue: 0, due: 1, current: 2 };
+  return st.sites.filter(s => s.p.active !== false).map(s => Object.assign({}, s, { hz: hz[s.p.id] || 0, flag: nlSiteFlag(s, hz[s.p.id] || 0) }))
+    .sort((a, b) => ((rank[a.grade.key] ?? 3) - (rank[b.grade.key] ?? 3)) || (b.hz - a.hz) || String(a.p.name || '').localeCompare(String(b.p.name || '')));
+}
+function nlSiteTile(s){
+  const sub = s.days == null ? 'No weekly inspection yet' : s.days === 0 ? 'Inspected today' : 'Last inspection ' + nlDays(s.days) + ' ago';
+  return `<button class="nl-tile" style="border-top-color:${s.flag.col}" onclick="pickProject('${s.p.id}')">
+    <span class="top"><span>${esc((s.p.ref || '').toUpperCase())}</span><span style="color:${s.flag.col}">${s.flag.text}</span></span>
+    <span><b>${esc(s.p.name || 'Site')}</b><br><small>${esc(sub)}</small></span></button>`;
+}
+function nlNewSiteTile(){
+  if (!CLOUD.canMakeProjects()) return '';
+  const a = allowanceFor(state.client);
+  const full = a && a.full;
+  return `<button class="nl-add" ${full ? 'disabled title="Maximum sites reached"' : 'onclick="newProject()"'}>
+    <span>${full ? 'Maximum sites reached' : '+ New site'}</span>
+    ${a && a.limit != null ? `<small>${a.used} of ${a.limit} site${a.limit === 1 ? '' : 's'} on the plan</small>` : ''}</button>`;
+}
+
+/* ---- the dashboard ---------------------------------------------------- */
+function viewProjects(){
+  const mine = state.projects || [];
+  if (!mine.length){
+    return `<main>
+      ${setupPanel() || `<div class="banner"><b>No sites yet</b>
+        ${CLOUD.canMakeProjects()
+          ? 'Set one up and every form you fill in will carry its details.'
+          : 'Nothing has been shared with you yet. Ask a manager to share a site with you.'}</div>`}
+      ${CLOUD.canMakeProjects() ? `<button class="btn primary" onclick="newProject()">+ New site</button>` : ''}
+      <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>
+    </main>`;
+  }
+  state.drillSite = null;
+  const multi = nlMulti();
+  if (state.client && !clientList().some(c => c[0] === state.client)) state.client = null;
+  const all = multi && !state.client;
+  const st = dashStats(state.client);
+  const ids = nlScopeIds(state.client);
+  loadClosures(); if (CLOUD.canApprove()) loadApprovals();
+  const name = state.client || (multi ? 'All clients' : (clientList()[0] || ['Your sites'])[0]);
+  const right = `<button class="nl-btn y" onclick="managementReport()" title="A report covering everything on this screen">Report</button>
+    <button class="nl-btn" onclick="go('reports')" title="Spreadsheets of the underlying data">Data</button>`;
+  let h = nlBar(name, multi && state.client ? 'Clients' : '', "nlOpenClients()", '', right, 'Showing');
+  h += setupPanel();
+
+  const hz = openHazards(ids);
+  const rows = [];
+  if (CLOUD.canApprove()){
+    const n = approvalCount(ids);
+    rows.push({ n, tint: '#FFE680', title: 'Approvals waiting', sub: 'Inductions and RAMS to check', go: 'openApprovals()' });
+  }
+  if (st.overdue.length){
+    const w = st.overdue[0];
+    rows.push({ n: st.overdue.length, tint: '#F6C2CB', title: 'Inspection' + (st.overdue.length > 1 ? 's' : '') + ' overdue',
+      sub: (w.p.name || '') + ' · ' + (w.days == null ? 'never inspected' : nlDays(w.days) + ' since the last one'), go: "openDrill('overdue')" });
+  }
+  if (hz.length){
+    const o = hz[0], p = mine.find(x => x.id === o.projectId);
+    rows.push({ n: hz.length, tint: '#FFD0A8', title: 'Open hazard' + (hz.length > 1 ? 's' : ''),
+      sub: ((p && p.name) || '') + ' · logged ' + nlDays(daysSince(new Date(o.at).getTime())) + ' ago, nothing done yet', go: 'openHazardList()' });
+  }
+  if (st.quiet.length) rows.push({ n: st.quiet.length, tint: '#D6DCE2', title: 'Quiet site' + (st.quiet.length > 1 ? 's' : ''),
+    sub: 'Nothing recorded in ' + DASH.quiet + ' days', go: "openDrill('quiet')" });
+
+  const live = liveSites(st.projects).length;
+  const figs = [
+    ['incidents', st.accidents, 'Incidents', 'Last 30 days', '#B3122E'],
+    ['fails', st.failedItems, 'Items marked fail', 'Last 30 days', '#E07B00'],
+    ['inducted', st.inductions, 'Inducted', 'Approved, last 30 days', '#7B3FC4'],
+    ['talks', st.talks, 'Toolbox talks', 'Last 30 days', '#0B7A75'],
+    ['week', st.signedWeek, 'Signed this week', 'Forms completed', '#1E6FD9'],
+    ['sites', live, 'Live sites', all ? 'Across ' + clientList().length + ' clients' : (allowanceFor(state.client) || {}).limit != null ? 'Of ' + allowanceFor(state.client).limit + ' on the plan' : 'Running now', '#B8860B'],
+  ];
+  h += `<div class="nl-two">${nlNeeds(all ? 'Needs you across all clients' : 'Needs you across your sites', rows, 'Nothing to chase right now')}
+    <section class="nl-figs">${figs.map(f => `<button class="nl-fig" style="border-top-color:${f[4]}"
+      onclick="${f[0] === 'sites' ? (all ? 'nlOpenClients()' : 'nlOpenSites()') : `openDrill('${f[0]}')`}"><i>${f[1]}</i><span><b>${f[2]}</b><small>${esc(f[3])}</small></span></button>`).join('')}</section></div>`;
+
+  h += nlTrendStrip(state.client, true);
+
+  const quiet = CLOUD.canMakeProjects() ? quietSites(state.client) : [];
+  if (quiet.length) h += `<div class="banner"><b>${quiet.length} site${quiet.length > 1 ? 's have' : ' has'} had nothing for ${QUIET_DAYS} days</b>
+    ${esc(quiet.slice(0, 4).map(p => p.name).join(', '))}${quiet.length > 4 ? ' and others' : ''}.
+    If ${quiet.length > 1 ? 'they are' : 'it is'} finished, marking ${quiet.length > 1 ? 'them' : 'it'} finished keeps every record and frees up ${quiet.length > 1 ? 'slots' : 'a slot'}.
+    <button class="pill act" style="margin-top:8px" onclick="openSites()">Finish or reopen sites</button></div>`;
+
+  if (all){
+    const cl = clientList();
+    const hot = cl.filter(([c]) => { const s = dashStats(c); return s.overdue.length || openHazards(nlScopeIds(c)).length; }).length;
+    h += `<div class="eyebrow">Manage</div><div class="nl-grid4 nl-folderwrap">
+      <button class="nl-folder" onclick="nlOpenClients()">${nlSvg(NL_ICONS.folder, '#FFD400', 52)}
+        <span class="t"><b>Clients</b><small>${cl.length} client${cl.length === 1 ? '' : 's'} · ${esc(cl.slice(0, 3).map(c => c[0]).join(', '))}${cl.length > 3 ? ' and more' : ''}</small>
+        <em style="color:${hot ? '#FF8A9A' : '#7FD3A0'}">${hot ? hot + ' client' + (hot > 1 ? 's need' : ' needs') + ' you' : 'All clear'}</em></span><span class="nl-chev">&rsaquo;</span></button>
+      ${CLOUD.isSuper() ? `<button class="nl-add" onclick="nlAddClient()"><span>+ Add a client</span><small>Clients and allowances</small></button>` : ''}</div>`;
+  } else {
+    const sites = nlSiteRows(state.client);
+    if (sites.length >= SITE_FOLDER_FROM){
+      const need = sites.filter(s => s.flag.text !== 'ALL CLEAR').length;
+      h += `<div class="eyebrow">Your sites</div><div class="nl-grid4 nl-folderwrap">
+        <button class="nl-folder" onclick="nlOpenSites()">${nlSvg(ICONS.site, '#FFD400', 52)}
+          <span class="t"><b>Sites</b><small>${sites.length} live sites · ${esc(sites.slice(0, 3).map(s => s.p.name).join(', '))} and more</small>
+          <em style="color:${need ? '#FF8A9A' : '#7FD3A0'}">${need ? need + ' site' + (need > 1 ? 's need' : ' needs') + ' you' : 'All clear'}</em></span><span class="nl-chev">&rsaquo;</span></button>
+        ${nlNewSiteTile()}</div>`;
+    } else {
+      h += `<div class="eyebrow">Your sites</div><div class="nl-grid4">${sites.map(nlSiteTile).join('')}${nlNewSiteTile()}</div>`;
+      const done = doneSites(st.projects).length;
+      if (done) h += `<button class="nl-more" onclick="openSites()">${done} finished site${done > 1 ? 's' : ''} &rsaquo;</button>`;
+    }
+    h += clientPeoplePanel();
+  }
+  h += `<div class="eyebrow">Account</div>
+    <div class="row" style="pointer-events:none">
+      <span class="txt"><b>${esc((state.profile || {}).full_name || '')}</b>
+        <small>${esc((state.profile || {}).user_id || '')} &middot; ${esc((state.profile || {}).role || '')}</small></span></div>
+    <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>`;
+  return `<main class="nl">${h}</main>`;
+}
+async function nlAddClient(){ await openPlans(); editPlan(-1); }
+function nlOpenClients(){ state.client = null; state.nlQ = ''; go('clients'); }
+function nlOpenSites(){ state.nlQ = ''; go('sites'); }
+function nlPickClient(i){
+  const row = clientList()[i];
+  state.client = row ? row[0] : null;
+  state.nlQ = '';
+  go('projects');
+}
+
+/* ---- searchable lists: clients (WRM) and sites ------------------------
+   Typing redraws only the results, so the box keeps its focus and the
+   keyboard stays up. */
+function nlSearchBox(placeholder, kind){
+  setTimeout(() => nlFilter(kind), 0);
+  return `<div class="nl-search">${nlSvg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', 'currentColor', 18)}
+    <input id="nlq" type="search" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" value="${esc(state.nlQ || '')}"
+      oninput="state.nlQ=this.value;nlFilter('${kind}')" autocomplete="off"></div><div class="nl-res" id="nlres"></div>`;
+}
+function nlFilter(kind){
+  const box = document.getElementById('nlres'); if (!box) return;
+  const q = String(state.nlQ || '').trim().toLowerCase();
+  if (kind === 'sites'){
+    const all = nlSiteRows(state.client);
+    const list = all.filter(s => !q || [s.p.name, s.p.ref, s.p.address].join(' ').toLowerCase().includes(q));
+    box.innerHTML = `<p class="nl-count">${q ? list.length + ' of ' + all.length + ' sites match' : all.length + ' live site' + (all.length === 1 ? '' : 's')}</p>` +
+      (list.length ? `<div class="nl-grid4">${list.map(nlSiteTile).join('')}</div>`
+        : `<div class="nl-empty">No site matches &ldquo;${esc(state.nlQ)}&rdquo;. Try part of the name, the reference or the postcode.</div>`);
+  } else {
+    const all = clientList().map(([name, n], i) => ({ name, n, i }));
+    const list = all.filter(c => !q || c.name.toLowerCase().includes(q));
+    box.innerHTML = `<p class="nl-count">${q ? list.length + ' of ' + all.length + ' clients match' : all.length + ' client' + (all.length === 1 ? '' : 's')}</p>` +
+      (list.length ? `<div class="nl-grid4">${list.map(c => {
+        const s = dashStats(c.name), hz = openHazards(nlScopeIds(c.name)).length;
+        const need = s.overdue.length + hz;
+        const plan = (state.plans || []).find(x => (x.client || '').trim() === c.name);
+        return `<button class="nl-card" onclick="nlPickClient(${c.i})">
+          <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%">
+            ${plan && plan.feeds_wrm ? '<span class="nl-badge">WRM CLIENT</span>' : '<span></span>'}
+            <span style="font-size:12px;font-weight:800;color:${need ? 'var(--stop)' : '#1E7A45'}">${need ? need + ' need' + (need > 1 ? '' : 's') + ' you' : 'All clear'}</span></span>
+          <span><b>${esc(c.name)}</b><br><small>${c.n} site${c.n === 1 ? '' : 's'} · ${s.signedWeek} signed this week</small></span></button>`;
+      }).join('')}</div>` : `<div class="nl-empty">No client matches &ldquo;${esc(state.nlQ)}&rdquo;.</div>`);
+  }
+}
+function viewClients(){
+  return `<main class="nl">${nlBar('Clients', 'All clients', "goHome()", '', '', 'Showing')}
+    ${nlSearchBox('Find a client: type a few letters', 'clients')}
+    ${CLOUD.isSuper() ? `<button class="nl-add" style="min-height:60px" onclick="nlAddClient()"><span>+ Add a client</span></button>` : ''}</main>`;
+}
+function viewSitesList(){
+  const back = state.client || (nlMulti() ? 'All clients' : (clientList()[0] || ['Dashboard'])[0]);
+  const done = doneSites((state.projects || []).filter(p => !state.client || clientOf(p) === state.client)).length;
+  return `<main class="nl">${nlBar('Sites', back, "go('projects')", '', '', '')}
+    ${nlSearchBox('Find a site: name, reference or postcode', 'sites')}
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${nlNewSiteTile().replace('class="nl-add"', 'class="nl-add" style="min-height:60px;flex:1 1 220px"')}
+    ${CLOUD.canMakeProjects() || done ? `<button class="nl-add" style="min-height:60px;flex:1 1 220px" onclick="openSites()"><span>Finish or reopen sites</span>
+      <small>${done ? done + ' finished' : 'Finished sites keep every record'}</small></button>` : ''}</div></main>`;
+}
+
+/* ---- trends ------------------------------------------------------------
+   Worked out on the device from the records it already holds. Counts this
+   month are compared with the same point last month, so a month that has
+   only just started is not made to look like a collapse. */
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function nlTrend(client, months){
+  const n = Math.max(months || 6, 2);
+  const st = dashStats(client);
+  const now = new Date();
+  const starts = [];
+  for (let i = n - 1; i >= 0; i--) starts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const idx = t => { if (t < starts[0] || t >= end) return -1; for (let i = n - 1; i >= 0; i--) if (t >= starts[i]) return i; return -1; };
+  const z = () => Array(n).fill(0);
+  const T = { labels: starts.map(d => MON[d.getMonth()]), forms: z(), hzRaised: z(), hzQuick: z(), hzClosed: z(), acc: z(), nm: z(),
+              inspOn: z(), inspAll: z(), prevForms: 0, prevAcc: 0, prevNm: 0 };
+  const prevStart = starts[n - 2], prevCut = new Date(prevStart.getFullYear(), prevStart.getMonth(), Math.min(now.getDate(), new Date(prevStart.getFullYear(), prevStart.getMonth() + 1, 0).getDate()), now.getHours(), now.getMinutes());
+  const f02 = {};
+  st.recs.forEach(r => {
+    const t = new Date(r.at), i = idx(t);
+    if (r.formId === 'f02') (f02[r.projectId] = f02[r.projectId] || []).push(t.getTime());
+    if (i >= 0){
+      T.forms[i]++;
+      if (r.formId === 'ac01' || r.formId === 'ac02') T.acc[i]++;
+      if (r.formId === 'nm01') T.nm[i]++;
+      if (r.formId === 'hz02'){
+        T.hzRaised[i]++;
+        const c = (state.closures || {})[r.id], hs = hazardState(r);
+        if (hs === 'done' || (c && new Date(c.closed_at) - t <= 7 * DAY_MS)) T.hzQuick[i]++;
+        if (hs === 'done') T.hzClosed[i]++;
+      }
+    }
+    if (t >= prevStart && t <= prevCut){
+      T.prevForms++;
+      if (r.formId === 'ac01' || r.formId === 'ac02') T.prevAcc++;
+      if (r.formId === 'nm01') T.prevNm++;
+    }
+  });
+  Object.values(state.closures || {}).forEach(c => {
+    if (!c.closed_at || (c.project_id && !st.projects.some(p => p.id === c.project_id))) return;
+    const i = idx(new Date(c.closed_at)); if (i >= 0) T.hzClosed[i]++;
+  });
+  // The weekly inspection: each full week a site has been running, was there one?
+  const monday = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  st.projects.filter(p => p.active !== false).forEach(p => {
+    const mine = st.recs.filter(r => r.projectId === p.id).map(r => new Date(r.at).getTime());
+    const began = p.createdAt ? new Date(p.createdAt).getTime() : (mine.length ? Math.min(...mine) : null);
+    if (!began) return;
+    const first = monday(new Date(began)).getTime() + 7 * DAY_MS;      // the first full week
+    const times = f02[p.id] || [];
+    for (let w = monday(starts[0]).getTime(); w < now.getTime(); w += 7 * DAY_MS){
+      if (w < first) continue;
+      const i = idx(new Date(w + 3 * DAY_MS)); if (i < 0) continue;
+      const done = times.some(t => t >= w && t < w + 7 * DAY_MS);
+      if (!done && w + 7 * DAY_MS > now.getTime()) continue;           // this week is not over yet
+      T.inspAll[i]++; if (done) T.inspOn[i]++;
+    }
+  });
+  T.hzPct = T.hzRaised.map((r, i) => r ? Math.round(100 * T.hzQuick[i] / r) : null);
+  T.inspPct = T.inspAll.map((a, i) => a ? Math.round(100 * T.inspOn[i] / a) : null);
+  T.st = st;
+  return T;
+}
+function nlSpark(vals, col){
+  const w = 200, h = 42, pts = vals.map((v, i) => v == null ? null : [i, v]).filter(Boolean);
+  if (pts.length < 2) return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="${h - 6}" x2="${w}" y2="${h - 6}" stroke="${col}" stroke-dasharray="4 4" opacity=".5"/></svg>`;
+  const ys = pts.map(p => p[1]), mx = Math.max(...ys), mn = Math.min(...ys), r = (mx - mn) || 1;
+  const xy = pts.map(([i, v]) => [i * w / (vals.length - 1), 6 + (h - 12) * (1 - (v - mn) / r)]);
+  const line = xy.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const last = xy[xy.length - 1];
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="${xy[0][0].toFixed(1)},${h} ${line} ${last[0].toFixed(1)},${h}" fill="${col}" opacity=".13"/>
+    <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="${col}"/></svg>`;
+}
+/* [text, class]: up or down, and whether that is good news. */
+function nlChange(cur, prev, upIsGood, pts, prevMon){
+  if (cur == null || prev == null) return ['', 'same'];
+  const d = cur - prev;
+  if (!d) return ['Same as ' + prevMon, 'same'];
+  const good = (d > 0) === upIsGood;
+  const amt = pts ? Math.abs(d) + ' pts' : (prev && !pts ? Math.round(100 * Math.abs(d) / prev) + '%' : Math.abs(d));
+  return [(d > 0 ? '&#9650; ' : '&#9660; ') + amt + (pts ? ' on ' : ' vs ') + prevMon, good ? 'good' : 'bad'];
+}
+function nlTrendCards(T){
+  const L = T.forms.length - 1, pm = T.labels[L - 1];
+  const ac = T.acc[L] + T.nm[L];
+  const sites = liveSites(T.st.projects).length;
+  const late = T.st.overdue;
+  const fc = nlChange(T.forms[L], T.prevForms, true, false, 'this time in ' + pm);
+  const hc = nlChange(T.hzPct[L], T.hzPct[L - 1], true, true, pm);
+  const acc = nlChange(ac, T.prevAcc + T.prevNm, false, false, 'this time in ' + pm);
+  acc[0] = acc[0].replace(/\d+%/, () => Math.abs(ac - T.prevAcc - T.prevNm));
+  const ic = nlChange(T.inspPct[L], T.inspPct[L - 1], true, true, pm);
+  const cards = [
+    ['Forms signed', T.forms[L], fc, T.forms, '#1E6FD9', `Across ${sites} site${sites === 1 ? '' : 's'}, this month`],
+    ['Hazards closed', T.hzPct[L] == null ? '&mdash;' : T.hzPct[L] + '%', hc, T.hzPct, '#0B7A75',
+      T.hzRaised[L] ? `${T.hzQuick[L]} of ${T.hzRaised[L]} closed within 7 days` : 'No hazards logged this month'],
+    ['Accidents &amp; near misses', ac, acc, T.acc.map((a, i) => a + T.nm[i]), '#B3122E',
+      `${T.nm[L]} near miss${T.nm[L] === 1 ? '' : 'es'}, ${T.acc[L]} accident${T.acc[L] === 1 ? '' : 's'}`],
+    ['Inspections on time', T.inspPct[L] == null ? '&mdash;' : T.inspPct[L] + '%', ic, T.inspPct, '#E07B00',
+      late.length ? esc(late[0].p.name) + (late.length > 1 ? ' and ' + (late.length - 1) + ' more' : '') + ' overdue now' : 'Weekly inspection, each site'],
+  ];
+  return `<div class="nl-trends">${cards.map(c => `<button class="nl-tr" onclick="nlOpenTrends()">
+    <span class="h"><b>${c[0]}</b><span class="nl-chg ${c[2][1]}">${c[2][0]}</span></span><i>${c[1]}</i>${nlSpark(c[3], c[4])}<small>${c[5]}</small></button>`).join('')}</div>`;
+}
+function nlTrendStrip(client, withLink){
+  const T = nlTrend(client, 6);
+  return `<div class="eyebrow">Trends &middot; last 6 months</div>${nlTrendCards(T)}
+    ${withLink ? `<button class="nl-more" onclick="nlOpenTrends()">See all trends &rsaquo;</button>` : ''}`;
+}
+function nlOpenTrends(){ go('trends'); }
+function nlBars(T, series, cols, names){
+  const W = 320, H = 150, n = T.labels.length, gw = W / n, bw = (gw - 12) / series.length;
+  const max = Math.max(1, ...series.flat());
+  let g = '';
+  for (let m = 0; m < n; m++){
+    series.forEach((ser, k) => { const v = ser[m] || 0, bh = (H - 26) * v / max;
+      g += `<rect x="${(m * gw + 6 + k * bw).toFixed(1)}" y="${(H - 18 - bh).toFixed(1)}" width="${Math.max(bw - 2, 1).toFixed(1)}" height="${bh.toFixed(1)}" rx="2"
+        fill="${cols[k]}" data-tip="${T.labels[m]}: ${v} ${esc(names[k])}"/>`; });
+    if (n <= 6 || (n - 1 - m) % 2 === 0) g += `<text x="${(m * gw + gw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${T.labels[m]}</text>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(names.join(' and '))} by month">${g}</svg>`;
+}
+function nlHbars(rows, col, empty){
+  if (!rows.length) return `<p class="nl-none">${empty}</p>`;
+  const mx = Math.max(...rows.map(r => r[1]), 1);
+  return rows.map(r => `<div class="nl-hbar" data-tip="${esc(r[0])}: ${r[1]}"><span>${esc(r[0])}</span>
+    <span class="t"><i style="width:${Math.max(Math.round(100 * r[1] / mx), 3)}%;background:${col}"></i></span><b>${r[1]}</b></div>`).join('');
+}
+function nlFailedItems(recs){
+  const since = Date.now() - DASH.window * DAY_MS, m = {};
+  recs.forEach(r => {
+    if (!r.fails || new Date(r.at).getTime() < since) return;
+    const f = FORMS.find(x => x.id === r.formId); if (!f) return;
+    f.sections.forEach(s => s.items.forEach(i => {
+      const a = (r.answers || {})[i.id], v = a && a.v;
+      if (v === 'fail' || v === 'no') m[i.text] = (m[i.text] || 0) + 1;
+    }));
+  });
+  return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+function viewTrends(){
+  const months = state.trendMonths || 6;
+  const T = nlTrend(state.client, months);
+  const multi = nlMulti(), all = multi && !state.client;
+  const where = state.client || (multi ? 'All clients' : (clientList()[0] || ['Your sites'])[0]);
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const by = {};
+  T.st.recs.forEach(r => {
+    if (new Date(r.at).getTime() < monthStart) return;
+    const p = (state.projects || []).find(x => x.id === r.projectId);
+    const k = all ? (p && clientOf(p)) : (p && p.name);
+    if (k) by[k] = (by[k] || 0) + 1;
+  });
+  const byRows = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const from = T.labels[0], to = T.labels[T.labels.length - 1];
+  return `<main class="nl">${nlBar('Trends', where, "go('projects')", '', `<button class="nl-btn y" onclick="managementReport()">Report</button>`, 'Showing')}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="eyebrow" style="flex:1 1 240px;margin:0">${esc(where)} &middot; ${from} to ${to}</div>
+      <div class="nl-period">${[3, 6, 12].map(m => `<button class="${m === months ? 'on' : ''}" onclick="state.trendMonths=${m};render()">${m} months</button>`).join('')}</div></div>
+    ${nlTrendCards(T)}
+    <div class="nl-charts">
+      <section class="nl-chart"><h3>Forms signed each month</h3><p>Inspections, checklists, toolbox talks and reports</p>${nlBars(T, [T.forms], ['#1E6FD9'], ['forms'])}</section>
+      <section class="nl-chart"><h3>Hazards logged and closed</h3><p>Logged on site, against closed out</p>${nlBars(T, [T.hzRaised, T.hzClosed], ['#E07B00', '#0B7A75'], ['logged', 'closed'])}
+        <div class="nl-key"><span style="--c:#E07B00">Logged</span><span style="--c:#0B7A75">Closed</span></div></section>
+      <section class="nl-chart"><h3>Near misses and accidents</h3><p>More near misses reported is usually a good sign</p>${nlBars(T, [T.nm, T.acc], ['#E0B400', '#B3122E'], ['near misses', 'accidents'])}
+        <div class="nl-key"><span style="--c:#E0B400">Near misses</span><span style="--c:#B3122E">Accidents</span></div></section>
+      <section class="nl-chart"><h3>Forms signed by ${all ? 'client' : 'site'}</h3><p>This month</p>${nlHbars(byRows, '#1E6FD9', 'Nothing signed yet this month.')}</section>
+      <section class="nl-chart full"><h3>Most failed checklist items</h3><p>Last 30 days, across ${all ? 'all clients' : 'your sites'}: where to aim toolbox talks</p>
+        ${nlHbars(nlFailedItems(T.st.recs), '#B3122E', 'Nothing marked fail in the last 30 days.')}</section>
     </div>
-    <div class="searchbar">
+    <div class="eyebrow">Where it stands now</div>
+    ${dashFigures(T.st)}</main>`;
+}
+
+/* ---- the site screen ---------------------------------------------------- */
+const NL_GROUPS = {
+  check:  { name: 'Check and record', color: '#1E6FD9', icon: () => NL_ICONS.check, blurb: 'Inspections, checklists, risk assessments and hazards for this site.' },
+  people: { name: 'People', color: '#7B3FC4', icon: () => ICONS.people, blurb: 'Getting people inducted, and their RAMS checked, before they start.' },
+  files:  { name: 'Files', color: '#0B7A75', icon: () => NL_ICONS.folder, blurb: 'Everything completed and filed for this site.' },
+  site:   { name: 'This site', color: '#B8860B', icon: () => ICONS.site, blurb: 'The site’s details, and every change made.' },
+};
+function nlGroupItems(id){
+  const site = state.site || {}, one = new Set([site.id]);
+  const hz = openHazards(one).length;
+  const items = {
+    check: [
+      { name: 'Forms', sub: 'Checklists and inspections', meta: FORMS.filter(f => f.cat === 'checklist' && !f.retired).length + ' forms', icon: ICONS.forms, go: "openList('checklist')" },
+      { name: 'RAMS', sub: 'Risk assessments and method statements', meta: FORMS.filter(f => f.cat === 'ra' && !f.retired).length + ' templates', icon: ICONS.ra, go: "openList('ra')" },
+      { name: 'Hazards', sub: 'Everything logged on this site', meta: hz ? hz + ' open' : '', icon: ICONS.hazard, go: `openHazardList('${site.id}')` },
+    ],
+    people: [
+      CLOUD.canMakeProjects() && { name: 'Inductions & RAMS', sub: 'Send a link before they arrive', meta: '', icon: ICONS.visitor, go: 'openVisitors()' },
+      CLOUD.canApprove() && { name: 'Approvals', sub: 'Inductions and RAMS to check', meta: (n => n ? n + ' waiting' : 'None waiting')(approvalCount(one)), icon: ICONS.approve, go: `openApprovals('${site.id}')` },
+    ],
+    files: [
+      { name: 'Records', sub: 'Completed and signed', meta: siteRecords().length + ' saved', icon: ICONS.records, go: "go('records')" },
+      { name: 'Documents', sub: 'PDFs, plans and registers', meta: '', icon: ICONS.docs, go: 'openDocs()' },
+      { name: 'Reports', sub: 'Download to a spreadsheet', meta: '', icon: ICONS.reports, go: "go('reports')" },
+    ],
+    site: [
+      { name: 'Site details', sub: 'Project, client and your name, carried onto every form', meta: '', icon: ICONS.site, go: "go('site')" },
+      { name: 'History', sub: 'Every change, who and when', meta: '', icon: ICONS.history, go: 'openAudit()' },
+    ],
+  };
+  return (items[id] || []).filter(Boolean);
+}
+function nlGroupCount(id){
+  const one = new Set([(state.site || {}).id]);
+  if (id === 'check'){ const n = openHazards(one).length; return n ? n + ' open hazard' + (n > 1 ? 's' : '') : ''; }
+  if (id === 'people'){ if (!CLOUD.canApprove()) return ''; const n = approvalCount(one); return n ? n + ' waiting' : 'None waiting'; }
+  if (id === 'files'){ const n = siteRecords().length; return n + ' record' + (n === 1 ? '' : 's'); }
+  return '';
+}
+function openGroup(id){ state.group = id; go('group'); }
+function nlSiteBack(){
+  if (state.site && nlMulti()) state.client = clientOf(state.site) || state.client;
+  go('projects');
+}
+function nlSiteBar(title, back, backFn){
+  const s = state.site || {};
+  const right = `<button class="nl-btn" onclick="${nlMulti() || (state.projects || []).length > 1 ? "nlChangeSite()" : "go('projects')"}">Change</button>
+    ${state.site && CLOUD.canMakeProjects() ? `<button class="nl-btn" onclick="openShare()">Share</button>` : ''}`;
+  return nlBar(title, back, backFn, [s.ref, s.address].filter(Boolean).join(' · ') || 'Tap change to pick a site', right, '');
+}
+function nlChangeSite(){
+  if (state.site && nlMulti()) state.client = clientOf(state.site) || state.client;
+  state.nlQ = ''; go('sites');
+}
+function viewHome(){
+  const s = state.site || {};
+  const back = nlMulti() ? (clientOf(s) || 'Dashboard') : 'Your sites';
+  return `<main class="nl">
+    ${installHint()}
+    ${nlSiteBar(s.name || 'No site selected', back, 'nlSiteBack()')}
+    <div class="searchbar" style="margin:0">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
         <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input type="text" id="q" value="${esc(state.q)}" placeholder="Search forms, questions and records"
              autocomplete="off" oninput="onSearch(this.value)">
       <button class="clr" id="qclr" onclick="clearSearch()" aria-label="Clear search"
-              style="display:${state.q?'block':'none'}">&times;</button>
+              style="display:${state.q ? 'block' : 'none'}">&times;</button>
     </div>
-    <div id="results">${results()}</div>
+    <div id="results" style="display:flex;flex-direction:column;gap:14px">${results()}</div>
     <div class="signoff">
       <p class="tag">${STRAPLINE_HOME}</p>
-      <div class="mk">
-        <span class="m">${logo(null,'#14171A',17,0)}</span>
-        <span>SiteCheck &middot; WRM</span>
-      </div>
+      <div class="mk"><span class="m">${logo(null, '#14171A', 17, 0)}</span><span>SiteCheck &middot; WRM</span></div>
     </div>
   </main>`;
+}
+/* What sits under the search box when nothing is typed. */
+function tiles(){
+  const site = state.site || {}, one = new Set([site.id]);
+  loadClosures(); loadDrafts(); if (CLOUD.canApprove()) loadApprovals();
+  const hz = openHazards(one);
+  const drafts = draftsFor(site.id);
+  const quick = [
+    ['Report a hazard', hz.length ? hz.length + ' open on this site · tap to log another' : 'Opens the camera · about 1 minute', '#FFD400', '#14171A', NL_ICONS.cam, 'quickHazard()'],
+    ['Accident / incident', 'Injuries, near misses, RIDDOR', '#B3122E', '#fff', ICONS.incident, 'openAccidents()'],
+    ['Toolbox talk', 'Topic, attendance and actions', '#0B5F5F', '#fff', ICONS.toolbox, "openHub('tb01')"],
+  ];
+  const sd = dashStats(null).sites.find(x => x.p.id === site.id);
+  const rows = [];
+  if (drafts.length) rows.push({ n: drafts.length, tint: '#FFE680', title: drafts.length > 1 ? 'Forms not finished' : (FORMS.find(f => f.id === drafts[0].formId) || {}).title + ' not finished',
+    sub: 'Draft' + (drafts.length > 1 ? 's' : '') + ' saved on this device', cta: 'Carry on', go: drafts.length > 1 ? 'nlDraftsSheet()' : `resumeDraft('${drafts[0].id}')` });
+  if (sd && (sd.grade.key === 'overdue' || sd.grade.key === 'due')) rows.push({ n: sd.days == null ? '!' : sd.days, tint: sd.grade.key === 'overdue' ? '#F6C2CB' : '#FFE680',
+    title: 'Weekly inspection ' + (sd.grade.key === 'overdue' ? 'overdue' : 'due'), sub: sd.days == null ? 'None done on this site yet' : nlDays(sd.days) + ' since the last one', cta: 'Start', go: "openHub('f02')" });
+  if (CLOUD.canApprove()) rows.push({ n: approvalCount(one), tint: '#FFE680', title: 'Approvals waiting', sub: 'Inductions and RAMS to check', go: `openApprovals('${site.id}')` });
+  if (hz.length) rows.push({ n: hz.length, tint: '#FFD0A8', title: 'Open hazard' + (hz.length > 1 ? 's' : ''), sub: 'Logged with nothing done yet', cta: 'Open', go: `openHazardList('${site.id}')` });
+  const groups = Object.keys(NL_GROUPS).filter(id => nlGroupItems(id).length);
+  return `<div class="nl-quick">${quick.map(q => `<button class="nl-q" style="background:${q[2]};color:${q[3]}" onclick="${q[5]}">
+      ${nlSvg(q[4], q[3])}<span><b>${q[0]}</b><small>${esc(q[1])}</small></span></button>`).join('')}</div>
+    <div class="nl-two">${nlNeeds('Needs you', rows, 'Nothing waiting on this site')}
+      <section class="nl-grid2">${groups.map(id => { const g = NL_GROUPS[id], items = nlGroupItems(id);
+        return `<button class="nl-tile" style="border-top-color:${g.color}" onclick="openGroup('${id}')">
+          <span class="top">${nlSvg(g.icon(), g.color, 32)}<span>${nlGroupCount(id)}</span></span>
+          <span><b>${g.name}</b><br><small>${esc(items.map(i => i.name).join(' · '))}</small></span></button>`; }).join('')}</section></div>`;
+}
+function nlDraftsSheet(){
+  openSheet('Forms not finished', `<p class="sheetnote">Started on this device and saved as drafts.</p>
+    <div class="rows drafts">${draftRows(draftsFor((state.site || {}).id))}</div>`);
+}
+function viewGroup(){
+  const g = NL_GROUPS[state.group];
+  if (!g || !state.site){ state.view = state.site ? 'home' : 'projects'; return state.site ? viewHome() : viewProjects(); }
+  const items = nlGroupItems(state.group);
+  return `<main class="nl">${nlSiteBar(g.name, state.site.name || 'Site', "go('home')")}
+    <p class="nl-blurb">${esc(g.blurb)}</p>
+    <div class="nl-grid3">${items.map(i => `<button class="nl-tile" style="border-top-color:${g.color};min-height:170px" onclick="${i.go}">
+      <span class="top">${nlSvg(i.icon, g.color, 32)}<span>${esc(i.meta)}</span></span>
+      <span><b>${esc(i.name)}</b><br><small>${esc(i.sub)}</small></span></button>`).join('')}</div></main>`;
 }
 
 /* --- search ---------------------------------------------------------------
@@ -3307,53 +3816,6 @@ function mark(text, q){
   const i = text.toLowerCase().indexOf(q);
   if (i < 0) return esc(text);
   return esc(text.slice(0,i)) + '<em>' + esc(text.slice(i,i+q.length)) + '</em>' + esc(text.slice(i+q.length));
-}
-
-function tiles(){
-  const today = state.records.filter(r=> new Date(r.at).toDateString()===new Date().toDateString()).length;
-  const opens = state.records.filter(r=> r.fails>0).length;
-  const tile = (t,d,icon,bar,click,count) => `
-    <button class="tile" onclick="${click}">
-      <div class="bar" style="background:${bar}"></div>
-      <div class="body">
-        <svg viewBox="0 0 24 24" fill="none" stroke="${bar}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>
-        <div><b>${t}</b><p>${d}</p></div>
-        ${count?`<span class="count">${count}</span>`:''}
-      </div></button>`;
-  return `
-    ${(n => n ? `<button class="banner bad hzopen" onclick="openHazardList(state.site.id)">
-      <b>${n} hazard${n > 1 ? 's' : ''} still open on this site</b>Logged with nothing done yet. Tap to see ${n > 1 ? 'them' : 'it'}.</button>` : '')(openHazards(new Set([state.site.id])).length)}
-    <div class="eyebrow">Record something</div>
-    <div class="tiles">
-      ${tile('Forms','Checklists and inspections',ICONS.forms,'var(--duty)',"openList('checklist')", FORMS.filter(f=>f.cat==='checklist').length+' forms')}
-      ${tile('RAMS','Risk assessments &amp; method statements',ICONS.ra,'var(--warn)',"openList('ra')", FORMS.filter(f=>f.cat==='ra').length+' templates')}
-      ${(loadClosures(), tile('Report a hazard','Spotted something? Take a photo',ICONS.hazard,'var(--stop)',"quickHazard()",
-          (n => n ? n + ' open' : '~1 min')(openHazards(new Set([state.site.id])).length)))}
-      ${tile('Accident / incident',"Injuries, near misses, RIDDOR",ICONS.incident,'#8A0F22',"openAccidents()",
-          (n => n ? n + ' reported' : '')((state.records || []).filter(r => isAccident(r) && r.projectId === state.site.id).length))}
-      ${tile('Toolbox talks','Topic, attendance and actions',ICONS.toolbox,'#0B7285',"openHub('tb01')",
-          (n => n ? n + ' draft' + (n > 1 ? 's' : '') : '')((loadDrafts(), draftsFor(state.site.id, ['tb01']).length)))}
-      ${tile('Records','Completed and signed',ICONS.records,'var(--go)',"go('records')", siteRecords().length+' saved')}
-      ${tile('Reports','Download to a spreadsheet',ICONS.reports,'var(--duty)',"go('reports')", '')}
-      ${tile('Documents','PDFs, plans and registers',ICONS.docs,'#0B7285',"openDocs()", '')}
-      ${tile('History','Every change, who and when',ICONS.history,'var(--ink-soft)',"openAudit()", '')}
-      ${CLOUD.canMakeProjects() ? tile('Inductions &amp; RAMS','Send a link before they arrive',ICONS.visitor,'#6B21A8',"openVisitors()", '') : ''}
-      ${CLOUD.canApprove() ? (loadApprovals(), tile('Approvals','Inductions and RAMS to check',ICONS.approve,'#B26A00',
-          "openApprovals(state.site.id)", (n => n ? n + ' waiting' : 'None waiting')(approvalCount(new Set([state.site.id]))))) : ''}
-
-      <button class="tile wide" onclick="go('site')">
-        <div class="bar" style="background:var(--ink)"></div>
-        <div class="body">
-          <svg viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS.site}</svg>
-          <div class="txt"><b>Site details</b><p>Project, client and your name &mdash; carried onto every form</p></div>
-        </div></button>
-    </div>
-    <div class="eyebrow">Today</div>
-    <div class="row" style="pointer-events:none">
-      <div class="txt"><b>${today} completed today</b>
-      <small>${opens>0? opens+' record'+(opens===1?'':'s')+' with items marked fail' : 'No failed items outstanding'}</small></div>
-      <span class="pill ${opens>0?'stop':'go'}">${opens>0?'ACTION':'CLEAR'}</span>
-    </div>`;
 }
 
 /* The mark in the masthead is the way home from anywhere, and home is the

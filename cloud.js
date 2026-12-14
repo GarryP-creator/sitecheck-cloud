@@ -382,7 +382,7 @@ const CLOUD = (() => {
 
   const rowToProject = r => ({
     id: r.id, ref: r.ref, name: r.name, address: r.address || '', client: r.client || '',
-    ownerId: r.owner_id, updatedAt: r.updated_at,
+    ownerId: r.owner_id, updatedAt: r.updated_at, createdAt: r.created_at || null,
     // A finished site keeps everything and stays readable; it just stops
     // counting against the client's allowance. Older rows have no column
     // value yet, so anything not explicitly false is treated as running.
