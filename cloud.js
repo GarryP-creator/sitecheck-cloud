@@ -332,6 +332,10 @@ const CLOUD = (() => {
     pwKnownGood = (await DB.get('pwOk')) !== false;
     const c = client();
     if (c && navigator.onLine){
+      /* On a weak signal the phone says it is online but nothing comes back.
+         Give the server a few seconds, then carry on signed in as before:
+         the app opens from what is saved, and syncs when the signal returns. */
+      const check = (async () => {
       try {
         const { data } = await c.auth.getSession();
         if (!data.session) { profile = null; await DB.del('profile'); }
@@ -352,6 +356,8 @@ const CLOUD = (() => {
           } catch(e){}
         }
       } catch(e){ /* offline or unreachable — keep the cached profile */ }
+      })();
+      await Promise.race([check, new Promise(r => setTimeout(r, 4000))]);
     }
     return profile;
   }

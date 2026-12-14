@@ -1059,7 +1059,9 @@ async function boot(){
     state.hasPin = pinSupported() ? await CLOUD.hasDevicePin() : false;
     // The allowances. Read-only, and a failure here must never stop the app
     // starting — worst case the limit is not shown.
-    try { state.plans = await CLOUD.listPlans(); } catch(e){ state.plans = []; }
+    // Fetched in the background: on a weak signal it must not hold the app up.
+    state.plans = state.plans || [];
+    CLOUD.listPlans().then(p => { state.plans = p || []; if (['projects', 'clients'].includes(state.view)) render(); }).catch(() => {});
 
     /* A device with a PIN opens locked, every time. That is the whole point
        of it — an app that only locks sometimes is not locked. */
@@ -1239,7 +1241,8 @@ function histKey(){
           state.view === 'list' ? (state.filter || '') : '',
           state.view === 'hub' ? (state.hubForm + ':' + state.hubTab) : '',
           ['projects', 'trends', 'sites', 'drill'].includes(state.view) ? (state.client || '') : '',
-          state.view === 'group' ? (state.group || '') : ''].join('|');
+          state.view === 'group' ? (state.group || '') : '',
+          state.view === 'trends' ? (state.trendSite || '') : ''].join('|');
 }
 /* Where to open next time: the dashboard or the site you were in. Remembered
    as you move about, so closing the tab or the app reopens the same place. */
@@ -1267,7 +1270,8 @@ function histTrack(){
   const entry = { sc: 1, v: state.view, site: state.site ? state.site.id : null,
                   rec: state.record ? state.record.id : null, drill: state.drill || null, filter: state.filter || null,
                   hub: state.view === 'hub' ? [state.hubForm, state.hubTab, state.hubFrom] : null,
-                  client: state.client || null, group: state.view === 'group' ? state.group : null };
+                  client: state.client || null, group: state.view === 'group' ? state.group : null,
+                  trendSite: state.view === 'trends' ? (state.trendSite || null) : null };
   try {
     if (!history.state || !history.state.sc){
       history.replaceState({ sc: 1, root: true }, '');   // the floor under the first screen
@@ -1310,6 +1314,7 @@ window.addEventListener('popstate', e => {
     if (v === 'drill') state.drill = s.drill;
     if ('client' in s && ['projects', 'trends', 'sites', 'drill', 'clients'].includes(v)) state.client = s.client;
     if (v === 'group'){ if (s.group) state.group = s.group; else v = 'home'; }
+    if (v === 'trends') state.trendSite = s.trendSite || null;
     if (v === 'list' && s.filter) state.filter = s.filter;
     if (v === 'hub'){ if (s.hub){ [state.hubForm, state.hubTab, state.hubFrom] = s.hub; } else v = 'home'; }
     if ((v === 'home' || v === 'group' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
@@ -3355,7 +3360,7 @@ function viewProjects(){
     <section class="nl-figs">${figs.map(f => `<button class="nl-fig" style="border-top-color:${f[4]}"
       onclick="${f[0] === 'sites' ? (all ? 'nlOpenClients()' : 'nlOpenSites()') : `openDrill('${f[0]}')`}"><i>${f[1]}</i><span><b>${f[2]}</b><small>${esc(f[3])}</small></span></button>`).join('')}</section></div>`;
 
-  h += nlTrendStrip(state.client, true);
+  h += nlTrendStrip(state.client, true);   // whole scope, not one site
 
   const quiet = CLOUD.canMakeProjects() ? quietSites(state.client) : [];
   if (quiet.length) h += `<div class="banner"><b>${quiet.length} site${quiet.length > 1 ? 's have' : ' has'} had nothing for ${QUIET_DAYS} days</b>
@@ -3387,11 +3392,7 @@ function viewProjects(){
     }
     h += clientPeoplePanel();
   }
-  h += `<div class="eyebrow">Account</div>
-    <div class="row" style="pointer-events:none">
-      <span class="txt"><b>${esc((state.profile || {}).full_name || '')}</b>
-        <small>${esc((state.profile || {}).user_id || '')} &middot; ${esc((state.profile || {}).role || '')}</small></span></div>
-    <button class="btn ghost" onclick="syncNow(false, true)">Refresh from the server</button>`;
+  // Name and role are in the account menu; a full refresh is the sync button in the header.
   return `<main class="nl">${h}</main>`;
 }
 async function nlAddClient(){ await openPlans(); editPlan(-1); }
@@ -3458,9 +3459,14 @@ function viewSitesList(){
    month are compared with the same point last month, so a month that has
    only just started is not made to look like a collapse. */
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-function nlTrend(client, months){
+function nlTrend(client, months, siteId){
   const n = Math.max(months || 6, 2);
-  const st = dashStats(client);
+  let st = dashStats(client);
+  if (siteId){
+    const only = x => x.p.id === siteId;
+    st = Object.assign({}, st, { site: siteId, projects: st.projects.filter(p => p.id === siteId), recs: st.recs.filter(r => r.projectId === siteId),
+      sites: st.sites.filter(only), overdue: st.overdue.filter(only), due: st.due.filter(only), current: st.current.filter(only) });
+  }
   const now = new Date();
   const starts = [];
   for (let i = n - 1; i >= 0; i--) starts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
@@ -3548,23 +3554,25 @@ function nlTrendCards(T){
   acc[0] = acc[0].replace(/\d+%/, () => Math.abs(ac - T.prevAcc - T.prevNm));
   const ic = nlChange(T.inspPct[L], T.inspPct[L - 1], true, true, pm);
   const cards = [
-    ['Forms signed', T.forms[L], fc, T.forms, '#1E6FD9', `Across ${sites} site${sites === 1 ? '' : 's'}, this month`],
+    ['Forms signed', T.forms[L], fc, T.forms, '#1E6FD9', T.st.site ? 'On this site, this month' : `Across ${sites} site${sites === 1 ? '' : 's'}, this month`],
     ['Hazards closed', T.hzPct[L] == null ? '&mdash;' : T.hzPct[L] + '%', hc, T.hzPct, '#0B7A75',
       T.hzRaised[L] ? `${T.hzQuick[L]} of ${T.hzRaised[L]} closed within 7 days` : 'No hazards logged this month'],
     ['Accidents &amp; near misses', ac, acc, T.acc.map((a, i) => a + T.nm[i]), '#B3122E',
       `${T.nm[L]} near miss${T.nm[L] === 1 ? '' : 'es'}, ${T.acc[L]} accident${T.acc[L] === 1 ? '' : 's'}`],
     ['Inspections on time', T.inspPct[L] == null ? '&mdash;' : T.inspPct[L] + '%', ic, T.inspPct, '#E07B00',
-      late.length ? esc(late[0].p.name) + (late.length > 1 ? ' and ' + (late.length - 1) + ' more' : '') + ' overdue now' : 'Weekly inspection, each site'],
+      late.length ? (T.st.site ? (late[0].days == null ? 'None done yet' : 'Overdue now, ' + nlDays(late[0].days) + ' since the last') : esc(late[0].p.name) + (late.length > 1 ? ' and ' + (late.length - 1) + ' more' : '') + ' overdue now')
+        : T.st.site ? 'Weekly inspection, this site' : 'Weekly inspection, each site'],
   ];
-  return `<div class="nl-trends">${cards.map(c => `<button class="nl-tr" onclick="nlOpenTrends()">
+  const open = T.st.site ? `nlOpenTrends('${T.st.site}')` : 'nlOpenTrends()';
+  return `<div class="nl-trends">${cards.map(c => `<button class="nl-tr" onclick="${open}">
     <span class="h"><b>${c[0]}</b><span class="nl-chg ${c[2][1]}">${c[2][0]}</span></span><i>${c[1]}</i>${nlSpark(c[3], c[4])}<small>${c[5]}</small></button>`).join('')}</div>`;
 }
-function nlTrendStrip(client, withLink){
-  const T = nlTrend(client, 6);
-  return `<div class="eyebrow">Trends &middot; last 6 months</div>${nlTrendCards(T)}
-    ${withLink ? `<button class="nl-more" onclick="nlOpenTrends()">See all trends &rsaquo;</button>` : ''}`;
+function nlTrendStrip(client, withLink, siteId){
+  const T = nlTrend(client, 6, siteId);
+  return `<div class="eyebrow">Trends${siteId ? ' on this site' : ''} &middot; last 6 months</div>${nlTrendCards(T)}
+    ${withLink ? `<button class="nl-more" onclick="${siteId ? `nlOpenTrends('${siteId}')` : 'nlOpenTrends()'}">See all trends${siteId ? ' for this site' : ''} &rsaquo;</button>` : ''}`;
 }
-function nlOpenTrends(){ go('trends'); }
+function nlOpenTrends(siteId){ state.trendSite = siteId || null; go('trends'); }
 function nlBars(T, series, cols, names){
   const W = 320, H = 150, n = T.labels.length, gw = W / n, bw = (gw - 12) / series.length;
   const max = Math.max(1, ...series.flat());
@@ -3597,20 +3605,23 @@ function nlFailedItems(recs){
 }
 function viewTrends(){
   const months = state.trendMonths || 6;
-  const T = nlTrend(state.client, months);
-  const multi = nlMulti(), all = multi && !state.client;
-  const where = state.client || (multi ? 'All clients' : (clientList()[0] || ['Your sites'])[0]);
+  const site = state.trendSite && state.site && state.site.id === state.trendSite ? state.site : null;
+  if (!site) state.trendSite = null;
+  const T = nlTrend(site ? null : state.client, months, site && site.id);
+  const multi = nlMulti(), all = multi && !state.client && !site;
+  const where = site ? site.name : state.client || (multi ? 'All clients' : (clientList()[0] || ['Your sites'])[0]);
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const by = {};
   T.st.recs.forEach(r => {
     if (new Date(r.at).getTime() < monthStart) return;
     const p = (state.projects || []).find(x => x.id === r.projectId);
-    const k = all ? (p && clientOf(p)) : (p && p.name);
+    const k = site ? ((FORMS.find(f => f.id === r.formId) || {}).title || r.title || r.formId) : all ? (p && clientOf(p)) : (p && p.name);
     if (k) by[k] = (by[k] || 0) + 1;
   });
   const byRows = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const from = T.labels[0], to = T.labels[T.labels.length - 1];
-  return `<main class="nl">${nlBar('Trends', where, "go('projects')", '', `<button class="nl-btn y" onclick="managementReport()">Report</button>`, 'Showing')}
+  return `<main class="nl">${nlBar('Trends', where, site ? "go('home')" : "go('projects')", '',
+      `<button class="nl-btn y" onclick="managementReport(${site ? `'${site.id}'` : ''})">Report</button>`, 'Showing')}
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div class="eyebrow" style="flex:1 1 240px;margin:0">${esc(where)} &middot; ${from} to ${to}</div>
       <div class="nl-period">${[3, 6, 12].map(m => `<button class="${m === months ? 'on' : ''}" onclick="state.trendMonths=${m};render()">${m} months</button>`).join('')}</div></div>
@@ -3621,12 +3632,11 @@ function viewTrends(){
         <div class="nl-key"><span style="--c:#E07B00">Logged</span><span style="--c:#0B7A75">Closed</span></div></section>
       <section class="nl-chart"><h3>Near misses and accidents</h3><p>More near misses reported is usually a good sign</p>${nlBars(T, [T.nm, T.acc], ['#E0B400', '#B3122E'], ['near misses', 'accidents'])}
         <div class="nl-key"><span style="--c:#E0B400">Near misses</span><span style="--c:#B3122E">Accidents</span></div></section>
-      <section class="nl-chart"><h3>Forms signed by ${all ? 'client' : 'site'}</h3><p>This month</p>${nlHbars(byRows, '#1E6FD9', 'Nothing signed yet this month.')}</section>
-      <section class="nl-chart full"><h3>Most failed checklist items</h3><p>Last 30 days, across ${all ? 'all clients' : 'your sites'}: where to aim toolbox talks</p>
+      <section class="nl-chart"><h3>Forms signed by ${site ? 'form' : all ? 'client' : 'site'}</h3><p>This month</p>${nlHbars(byRows, '#1E6FD9', 'Nothing signed yet this month.')}</section>
+      <section class="nl-chart full"><h3>Most failed checklist items</h3><p>Last 30 days, ${site ? 'on this site' : 'across ' + (all ? 'all clients' : 'your sites')}: where to aim toolbox talks</p>
         ${nlHbars(nlFailedItems(T.st.recs), '#B3122E', 'Nothing marked fail in the last 30 days.')}</section>
     </div>
-    <div class="eyebrow">Where it stands now</div>
-    ${dashFigures(T.st)}</main>`;
+    ${site ? '' : `<div class="eyebrow">Where it stands now</div>${dashFigures(T.st)}`}</main>`;
 }
 
 /* ---- the site screen ---------------------------------------------------- */
@@ -3730,7 +3740,8 @@ function tiles(){
       <section class="nl-grid2">${groups.map(id => { const g = NL_GROUPS[id], items = nlGroupItems(id);
         return `<button class="nl-tile" style="border-top-color:${g.color}" onclick="openGroup('${id}')">
           <span class="top">${nlSvg(g.icon(), g.color, 32)}<span>${nlGroupCount(id)}</span></span>
-          <span><b>${g.name}</b><br><small>${esc(items.map(i => i.name).join(' · '))}</small></span></button>`; }).join('')}</section></div>`;
+          <span><b>${g.name}</b><br><small>${esc(items.map(i => i.name).join(' · '))}</small></span></button>`; }).join('')}</section></div>
+    ${nlTrendStrip(null, true, site.id)}`;
 }
 function nlDraftsSheet(){
   openSheet('Forms not finished', `<p class="sheetnote">Started on this device and saved as drafts.</p>

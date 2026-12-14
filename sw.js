@@ -1,7 +1,8 @@
 /* SiteCheck Cloud — service worker.
    Keeps the app itself on the device so it opens with no signal. Requests to
    Supabase are never cached: stale project data would be worse than none. */
-const VERSION = 'sitecheck-cloud-v68';
+const VERSION = 'sitecheck-cloud-v69';
+const APP_WAIT_MS = 3000;   // how long to wait for the network before using the saved app
 const SHELL = [
   './', './index.html', './db.js', './cloud.js', './pdf.js', './xlsx.js', './report.js',
   './talks.js', './activities.js', './methods.js', './forms.js',
@@ -43,19 +44,34 @@ self.addEventListener('fetch', e => {
   const isAppCode = sameOrigin &&
     (req.mode === 'navigate' || (/\.js$/.test(url.pathname) && !url.pathname.includes('/lib/')));
 
+  /* The app's own code: the newest copy if the network answers quickly,
+     otherwise the copy saved on the phone. On a weak signal the phone still
+     says it is online and a request can hang for a minute or more, so the
+     saved copy is used after a few seconds rather than waiting. The network
+     request carries on and updates the saved copy when it arrives. */
   if (isAppCode){
-    e.respondWith(
-      fetch(req)
-        .then(res => {
-          const copy = res.clone();
-          caches.open(VERSION).then(c => c.put(req.mode === 'navigate' ? './index.html' : req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req).then(hit => hit ||
-          (req.mode === 'navigate'
-            ? caches.match('./index.html').then(r => r || caches.match('./'))
-            : undefined)))
-    );
+    const saved = () => caches.match(req).then(hit => hit ||
+      (req.mode === 'navigate' ? caches.match('./index.html').then(r => r || caches.match('./')) : undefined));
+    const net = fetch(req).then(res => {
+      if (res && res.ok){
+        const copy = res.clone();
+        caches.open(VERSION).then(c => c.put(req.mode === 'navigate' ? './index.html' : req, copy));
+      }
+      return res;
+    });
+    e.respondWith((async () => {
+      const slow = new Promise(r => setTimeout(r, APP_WAIT_MS, 'slow'));
+      try {
+        const first = await Promise.race([net, slow]);
+        if (first !== 'slow') return first;
+        return (await saved()) || await net;   // nothing saved yet (first visit): keep waiting
+      } catch(err){
+        const s = await saved();
+        if (s) return s;
+        throw err;
+      }
+    })());
+    e.waitUntil(net.catch(() => {}));
     return;
   }
 
