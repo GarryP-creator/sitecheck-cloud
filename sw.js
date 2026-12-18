@@ -1,7 +1,7 @@
 /* SiteCheck Cloud — service worker.
    Keeps the app itself on the device so it opens with no signal. Requests to
    Supabase are never cached: stale project data would be worse than none. */
-const VERSION = 'sitecheck-cloud-v69';
+const VERSION = 'sitecheck-cloud-v70';
 const APP_WAIT_MS = 3000;   // how long to wait for the network before using the saved app
 const SHELL = [
   './', './index.html', './db.js', './cloud.js', './pdf.js', './xlsx.js', './report.js',

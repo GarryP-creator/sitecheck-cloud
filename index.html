@@ -1017,6 +1017,7 @@ async function boot(){
   state.records  = await DB.allRecords();
   state.projects = await get('projects') || [];
   state.refseq   = await get('refseq')   || 0;
+  try { state.archived = new Set((await get('archived')) || []); } catch(e){ state.archived = new Set(); }
 
 
   const cur = await get('current');
@@ -1147,6 +1148,8 @@ async function syncNow(quiet, full){
       if (fresh.length) await CLOUD.pullRecords({ projectIds: fresh });
     }
     if (records) state.records = await DB.allRecords();
+    await applyDeletions();
+    loadArchived(true);
 
     state.lastSync = Date.now();
     await set('lastSync', state.lastSync);
@@ -1213,6 +1216,8 @@ function render(){
   if (v==='sites')    body = viewSitesList();
   if (v==='trends')   body = viewTrends();
   if (v==='group')    body = viewGroup();
+  if (v==='archive')  body = viewArchive();
+  if (v==='deletions') body = viewDeletions();
   // Same screen redrawn (a folder opened, a list refreshed): keep their place.
   // A different screen: start at the top.
   const screen = histKey(), y = window.scrollY || 0, same = screen === RENDER_KEY;
@@ -1246,7 +1251,7 @@ function histKey(){
 }
 /* Where to open next time: the dashboard or the site you were in. Remembered
    as you move about, so closing the tab or the app reopens the same place. */
-const SITE_VIEWS = new Set(['home', 'group', 'list', 'hub', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
+const SITE_VIEWS = new Set(['home', 'group', 'archive', 'list', 'hub', 'records', 'record', 'docs', 'visitors', 'accidents', 'fill', 'site']);
 let LAST_PLACE = null;
 function rememberPlace(){
   if (state.openSiteWhenKnown) return;     // still waiting to open the site they were in
@@ -1317,7 +1322,7 @@ window.addEventListener('popstate', e => {
     if (v === 'trends') state.trendSite = s.trendSite || null;
     if (v === 'list' && s.filter) state.filter = s.filter;
     if (v === 'hub'){ if (s.hub){ [state.hubForm, state.hubTab, state.hubFrom] = s.hub; } else v = 'home'; }
-    if ((v === 'home' || v === 'group' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
+    if ((v === 'home' || v === 'group' || v === 'archive' || v === 'list' || v === 'records' || v === 'docs' || v === 'visitors' || v === 'accidents' || v === 'hub') && !state.site) v = 'projects';
     if (state.view === 'site' && v !== 'site') state.packDraft = null;
     state.view = v;
     render();
@@ -2088,7 +2093,7 @@ async function raiseAccident(){
 function viewAccidents(){
   const site = state.site || {};
   const q = (state.accQ || '').trim().toLowerCase();
-  const all = (state.records || []).filter(r => isAccident(r) && r.projectId === site.id)
+  const all = (state.records || []).filter(r => isAccident(r) && r.projectId === site.id && !recArchived(r))
     .sort((a, b) => new Date(b.at) - new Date(a.at));
   const list = q ? all.filter(r => (((r.answers || {}).a1 || {}).v + ' ' + accCategory(r) + ' ' + r.by + ' ' + r.title)
     .toLowerCase().includes(q)) : all;
@@ -2295,7 +2300,7 @@ function openHub(id, from){
   state.view = 'hub'; render();
 }
 function hubCompleted(f){
-  return (state.records || []).filter(r => r.formId === f.id && r.projectId === (state.site || {}).id)
+  return (state.records || []).filter(r => r.formId === f.id && r.projectId === (state.site || {}).id && !recArchived(r))
     .sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 function viewHub(){
@@ -2353,7 +2358,7 @@ function hazardState(r){
   return hzAns(r, 'b1') === HZ_NO ? 'open' : 'done';
 }
 function openHazards(ids){
-  return (state.records || []).filter(r => (!ids || ids.has(r.projectId)) && hazardState(r) === 'open')
+  return (state.records || []).filter(r => (!ids || ids.has(r.projectId)) && hazardState(r) === 'open' && !recArchived(r))
     .sort((a, b) => new Date(a.at) - new Date(b.at));
 }
 async function loadClosures(force){
@@ -3636,7 +3641,8 @@ function viewTrends(){
       <section class="nl-chart full"><h3>Most failed checklist items</h3><p>Last 30 days, ${site ? 'on this site' : 'across ' + (all ? 'all clients' : 'your sites')}: where to aim toolbox talks</p>
         ${nlHbars(nlFailedItems(T.st.recs), '#B3122E', 'Nothing marked fail in the last 30 days.')}</section>
     </div>
-    ${site ? '' : `<div class="eyebrow">Where it stands now</div>${dashFigures(T.st)}`}</main>`;
+    ${site ? '' : `<div class="eyebrow">Where it stands now</div>${dashFigures(T.st)}`}
+    ${(n => n ? `<p class="nl-blurb" style="font-size:13px">Includes ${n} archived record${n === 1 ? '' : 's'}. Archived records still count; they are only out of the everyday lists.</p>` : '')(T.st.recs.filter(r => recArchived(r)).length)}</main>`;
 }
 
 /* ---- the site screen ---------------------------------------------------- */
@@ -3663,6 +3669,7 @@ function nlGroupItems(id){
       { name: 'Records', sub: 'Completed and signed', meta: siteRecords().length + ' saved', icon: ICONS.records, go: "go('records')" },
       { name: 'Documents', sub: 'PDFs, plans and registers', meta: '', icon: ICONS.docs, go: 'openDocs()' },
       { name: 'Reports', sub: 'Download to a spreadsheet', meta: '', icon: ICONS.reports, go: "go('reports')" },
+      { name: 'Archive', sub: 'Archived forms, accidents and documents', meta: (n => n ? n + ' archived' : '')(archivedRecords().length), icon: NL_ICONS.folder, go: 'openArchive()' },
     ],
     site: [
       { name: 'Site details', sub: 'Project, client and your name, carried onto every form', meta: '', icon: ICONS.site, go: "go('site')" },
@@ -4682,6 +4689,10 @@ function toggleAccount(ev){
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M3 21h18M6 21V7h12v14M9 11h2M13 11h2M9 15h2M13 15h2M10 3h4v4"/></svg>
         Clients and allowances</button>` : ''}
+      ${CLOUD.isSuper() ? `<button role="menuitem" onclick="closeAccount();openDeletionLog()">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+        Deletion log</button>` : ''}
       ${CLOUD.canManagePeople() ? `<button role="menuitem" onclick="closeAccount();openUsers()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/></svg>
@@ -5748,8 +5759,7 @@ function manualInduct(){
       <label class="btn ghost" for="m_selfie" id="m_selfie_btn"
              style="cursor:pointer;text-align:center">&#128247; Take their photo</label>
       <div id="m_selfiebox" style="padding-top:10px"></div></div>
-    <button class="btn go" id="m_go" onclick="saveManualInduction()">Record the induction</button>
-    <button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
+    <button class="btn go" id="m_go" onclick="saveManualInduction()">Record the induction</button>`);
 }
 
 let M_SELFIE = null;
@@ -6070,8 +6080,7 @@ async function pickPack(){
       <input type="checkbox" value="${d.id}" data-name="${esc(d.name)}"
              class="packbox"${chosen.includes(d.id)?' checked':''} style="width:22px;height:22px">
     </label>`).join('')}
-    <button class="btn go" onclick="applyPack()">Use these</button>
-    <button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
+    <button class="btn go" onclick="applyPack()">Use these</button>`);
 }
 
 function applyPack(){
@@ -6168,7 +6177,8 @@ function allFolders(){
 }
 
 function viewDocs(){
-  const list = state.docs || [];
+  loadArchived();
+  const list = (state.docs || []).filter(d => !isArchived('document', d.id));
   const folders = allFolders().map(f => [f, list.filter(d => d.folder === f)])
                               .filter(([f, docs]) => docs.length);
   const open = state.openFolders || (state.openFolders = new Set());
@@ -6365,7 +6375,10 @@ function docMenu(id){
       <button class="btn ghost" style="padding:12px;margin-top:10px" onclick="moveDoc('${d.id}')">Move</button>
     </div>
     <button class="btn ghost" onclick="closeSheet();openDoc('${d.id}')">Open document</button>
-    <button class="btn danger" onclick="removeDoc('${d.id}')">Delete this document</button>`);
+    ${CLOUD.canApprove() ? (isArchived('document', d.id)
+      ? `<button class="btn ghost" onclick="archiveItem('document','${d.id}',false)">Restore from archive</button>`
+      : `<button class="btn ghost" onclick="confirmArchive('document','${d.id}')">Archive</button>`) : ''}
+    ${CLOUD.isSuper() ? `<button class="btn danger" onclick="wrmDeleteSheet('document','${d.id}')">Delete permanently (WRM)</button>` : ''}`);
 
   const sel = document.getElementById('mv_folder');
   sel.addEventListener('change', () => {
@@ -6394,15 +6407,6 @@ async function moveDoc(id){
   }
 }
 
-async function removeDoc(id){
-  const d = (state.docs||[]).find(x => x.id === id); if (!d) return;
-  if (!confirm(`Delete "${d.name}"? This cannot be undone.`)) return;
-  try {
-    await CLOUD.deleteDocument(d);
-    state.docs = await CLOUD.listDocuments(state.site.id);
-    closeSheet(); render(); toast('Deleted');
-  } catch(e){ console.error(e); toast(String(e.message||e).slice(0,100)); }
-}
 
 async function openDoc(id){
   const d = (state.docs||[]).find(x => x.id === id); if (!d) return;
@@ -6793,6 +6797,7 @@ function managementReport(projectId){
   try {
     const name = REPORT.download({
       records: state.records, projects: state.projects, forms: FORMS,
+      archived: state.archived || new Set(),
       client: projectId ? null : state.client,
       projectId: projectId || null,
     });
@@ -6854,6 +6859,205 @@ function report(which){
   } catch(e){ console.error(e); toast('Could not build the spreadsheet'); }
 }
 
+
+/* ===== Archive (v70) ======================================================
+   Managers, client admins and WRM archive; anyone on the site can look in the
+   archive. Archived items are kept and still counted in dashboards, trends
+   and reports. They just leave the everyday lists. Only WRM deletes for good,
+   with who asked and why, written to the deletion log first. */
+const archKey = (type, id) => type + ':' + id;
+const isArchived = (type, id) => !!(state.archived && state.archived.has(archKey(type, id)));
+const recArchived = r => r && isArchived('record', r.id);
+async function loadArchived(force){
+  if (state.arcLoading || (!force && state.arcAt && Date.now() - state.arcAt < 30000)) return;
+  state.arcLoading = true;
+  let changed = false;
+  try {
+    const rows = await CLOUD.listArchived();
+    if (rows){
+      const set = new Set(rows.map(x => archKey(x.item_type, x.item_id)));
+      const before = [...(state.archived || [])].sort().join();
+      changed = before !== [...set].sort().join();
+      state.archived = set; state.arcAt = Date.now();
+      try { await set_('archived', [...set]); } catch(e){}
+    }
+  } catch(e){}
+  state.arcLoading = false;
+  if (changed && ['projects', 'home', 'group', 'records', 'docs', 'accidents', 'hub', 'record', 'archive', 'trends', 'drill'].includes(state.view)) render();
+}
+const set_ = (k, v) => DB.set(k, v);
+/* Something WRM deleted: drop this device's copy too. */
+async function applyDeletions(){
+  try {
+    const since = await DB.get('deletionsSeen');
+    const rows = await CLOUD.deletedSince(since || null);
+    if (!rows.length) return;
+    let gone = 0;
+    for (const x of rows){
+      if (x.item_type === 'record'){ await DB.delRecord(x.item_id); gone++; }
+    }
+    await DB.set('deletionsSeen', rows[rows.length - 1].deleted_at);
+    if (gone) state.records = await DB.allRecords();
+  } catch(e){}
+}
+
+async function archiveItem(type, id, on){
+  try {
+    await CLOUD.setArchived(type, id, on);
+    state.archived = state.archived || new Set();
+    on ? state.archived.add(archKey(type, id)) : state.archived.delete(archKey(type, id));
+    try { await set_('archived', [...state.archived]); } catch(e){}
+    closeSheet();
+    toast(on ? 'Archived. Find it in the site’s Archive' : 'Restored');
+    render();
+  } catch(e){ toast(String(e.message || e).slice(0, 110)); }
+}
+function confirmArchive(type, id){
+  const name = type === 'record' ? ((state.records.find(r => r.id === id) || {}).title || 'this record')
+                                 : ((state.docs || []).find(d => d.id === id) || {}).name || 'this document';
+  closeSheet();
+  openSheet('Archive this?', `
+    <p class="sheetnote"><b>${esc(name)}</b> will move to the site’s <b>Archive</b>. Nothing is deleted: it is kept,
+      still counts in reports, and you can restore it at any time.</p>
+    <button class="btn primary" onclick="archiveItem('${type}','${id}',true)">Archive it</button>`);
+}
+/* WRM only. The database refuses anyone else, and refuses without a reason. */
+function wrmDeleteSheet(type, id){
+  if (!CLOUD.isSuper()) return;
+  const r = type === 'record' ? state.records.find(x => x.id === id) : null;
+  const d = type === 'document' ? (state.docs || []).find(x => x.id === id) : null;
+  const name = r ? r.title : d ? d.name : 'this item';
+  closeSheet();
+  openSheet('Delete permanently', `
+    <p class="sheetnote"><b>${esc(name)}</b>${r ? ' · ' + esc(r.ref || '') + ' · signed ' + uk(r.at) + ' by ' + esc(r.by || '') : ''}</p>
+    <div class="banner" style="border-left-color:var(--stop)"><b>This cannot be undone</b>
+      It is removed for everyone. The deletion log keeps what it was, who asked, why and who deleted it.
+      If the client only wants it out of the way, <b>archive</b> it instead.</div>
+    <div class="q"><label class="qt" for="del_who">Who asked for it to be deleted?</label>
+      <input type="text" id="del_who" placeholder="Name and company, e.g. Teresa Brown, GP Construction" maxlength="120"></div>
+    <div class="q"><label class="qt" for="del_why">Why is it being deleted?</label>
+      <textarea id="del_why" rows="3" placeholder="e.g. Entered against the wrong site; a correct copy has been completed" maxlength="1000"></textarea></div>
+    <div class="q"><label class="qt"><input type="checkbox" id="del_ok"> I understand this is permanent</label></div>
+    <button class="btn danger" onclick="doWrmDelete('${type}','${id}')">Delete permanently</button>`);
+}
+async function doWrmDelete(type, id){
+  const who = (document.getElementById('del_who').value || '').trim();
+  const why = (document.getElementById('del_why').value || '').trim();
+  if (who.length < 2){ toast('Say who asked for it to be deleted'); return; }
+  if (why.length < 10){ toast('Give the reason in a short sentence'); return; }
+  if (!document.getElementById('del_ok').checked){ toast('Tick the box to confirm'); return; }
+  try {
+    await CLOUD.wrmDelete(type, id, who, why);
+    if (type === 'record'){
+      try { await DB.delRecord(id); } catch(e){}
+      state.records = state.records.filter(r => r.id !== id);
+      closeSheet(); toast('Deleted and logged');
+      if (state.view === 'record') go(state.arcFrom === 'archive' ? 'archive' : 'records'); else render();
+    } else {
+      state.docs = (state.docs || []).filter(d => d.id !== id);
+      closeSheet(); toast('Deleted and logged'); render();
+    }
+  } catch(e){ toast(String(e.message || e).slice(0, 110)); }
+}
+function recordActions(r){
+  const arc = recArchived(r), btns = [];
+  if (CLOUD.canApprove()) btns.push(arc
+    ? `<button class="btn ghost" onclick="archiveItem('record','${r.id}',false)">Restore from archive</button>`
+    : `<button class="btn ghost" onclick="confirmArchive('record','${r.id}')">Archive</button>`);
+  if (CLOUD.isSuper()) btns.push(`<button class="btn danger" onclick="wrmDeleteSheet('record','${r.id}')">Delete permanently (WRM)</button>`);
+  return btns.join('');
+}
+
+/* The archive: one folder per kind, each opening to its items. */
+const ARC_FOLDERS = [
+  ['forms', 'Forms', r => { const f = FORMS.find(x => x.id === r.formId); return f && f.cat === 'checklist'; }],
+  ['ra', 'RAMS', r => { const f = FORMS.find(x => x.id === r.formId); return f && f.cat === 'ra'; }],
+  ['acc', 'Accidents & incidents', r => isAccident(r)],
+  ['hz', 'Hazards', r => isHazard(r)],
+  ['tb', 'Toolbox talks', r => { const f = FORMS.find(x => x.id === r.formId); return f && f.cat === 'toolbox'; }],
+  ['other', 'Inductions and other records', null],
+];
+function archivedRecords(){
+  const site = (state.site || {}).id;
+  return (state.records || []).filter(r => r.projectId === site && recArchived(r))
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+async function openArchive(){
+  if (!state.site){ toast('Pick a site first'); go('projects'); return; }
+  state.arcOpen = state.arcOpen || new Set();
+  go('archive');
+  loadArchived(true);
+  try { state.docs = await CLOUD.listDocuments(state.site.id); render(); } catch(e){}
+}
+function viewArchive(){
+  const site = state.site || {};
+  const recs = archivedRecords();
+  const docs = (state.docs || []).filter(d => d.project_id === site.id && isArchived('document', d.id));
+  const groups = ARC_FOLDERS.map(([k, name, test]) => [k, name,
+    recs.filter(r => test ? test(r) : !ARC_FOLDERS.some(([, , t]) => t && t(r)))]);
+  groups.push(['docs', 'Documents', docs]);
+  const open = state.arcOpen || (state.arcOpen = new Set());
+  const total = recs.length + docs.length;
+  const rowRec = r => `<div class="row"><button class="tap" onclick="state.arcFrom='archive';openRecord('${r.id}')">
+      <span class="code">${esc(r.code || '')}</span><span class="txt"><b>${esc(r.title)}</b><small>${uk(r.at)} · ${esc(r.by || '')}</small></span></button>
+      ${CLOUD.canApprove() ? `<button class="mini" onclick="archiveItem('record','${r.id}',false)">RESTORE</button>` : ''}</div>`;
+  const rowDoc = d => `<div class="row"><button class="tap" onclick="openDoc('${d.id}')">
+      <span class="txt"><b>${esc(d.name)}</b><small>${esc(d.folder || '')} · ${uk(d.uploaded_at)}</small></span></button>
+      ${CLOUD.canApprove() ? `<button class="mini" onclick="archiveItem('document','${d.id}',false)">RESTORE</button>` : ''}
+      ${CLOUD.isSuper() ? `<button class="mini" onclick="wrmDeleteSheet('document','${d.id}')">DELETE</button>` : ''}</div>`;
+  return crumb('Site', "go('home')", 'Archive') + `<main>
+    <div class="banner"><b>Archive · ${esc(site.name || '')}</b>
+      Items tidied out of the everyday lists. Nothing here is deleted: it is all kept, still counts in reports,
+      and ${CLOUD.canApprove() ? 'you can restore anything with one tap' : 'a manager can restore it'}.
+      Only WRM can delete permanently, at the client’s request, with the reason recorded.</div>
+    <div class="eyebrow">Archived &middot; ${total}</div>
+    ${groups.map(([k, name, items]) => `
+      <div class="folder ${open.has(k) ? 'open' : ''}">
+        <button class="folderhead" onclick="toggleArc('${k}')">
+          <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M9 6l6 6-6 6"/></svg>
+          <svg class="fold" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="name">${esc(name)}</span><span class="count">${items.length}</span>
+        </button>
+        ${open.has(k) ? `<div class="folderbody">${items.length ? items.map(k === 'docs' ? rowDoc : rowRec).join('')
+          : '<p class="sheetnote" style="padding:10px 14px;margin:0">Nothing archived here.</p>'}</div>` : ''}
+      </div>`).join('')}
+  </main>`;
+}
+function toggleArc(k){ const o = state.arcOpen || (state.arcOpen = new Set()); o.has(k) ? o.delete(k) : o.add(k); render(); }
+
+/* WRM: every permanent deletion, newest first, with a CSV download. */
+async function openDeletionLog(){
+  if (!CLOUD.isSuper()) return;
+  state.delLog = null; go('deletions');
+  try { state.delLog = await CLOUD.listDeletionLog(); } catch(e){ state.delLog = []; toast('Could not load the log (has the archive SQL been run?)'); }
+  render();
+}
+function viewDeletions(){
+  const L = state.delLog;
+  return crumb('Dashboard', "go('projects')", 'Deletion log') + `<main>
+    <div class="banner"><b>Deletion log</b>Every permanent deletion: what it was, which client and site, who created it,
+      who asked for it to go, why, and who deleted it. Entries can never be changed or removed.</div>
+    ${L && L.length ? `<button class="btn ghost" onclick="downloadDeletionLog()">Download as a spreadsheet (CSV)</button>` : ''}
+    ${L == null ? '<div class="empty"><b>Loading…</b></div>' : !L.length ? '<div class="empty"><b>Nothing has been deleted</b>Permanent deletions will be listed here.</div>'
+      : L.map(x => `<div class="q"><label class="qt">${esc(x.title || x.item_type)} <small style="color:var(--ink-soft)">· ${x.item_type === 'document' ? 'Document' : 'Record'}</small></label>
+        <p class="guide" style="margin:6px 0 0">${esc(x.client || '')} · ${esc(x.site_name || '')}<br>
+        Created ${x.item_created_at ? uk(x.item_created_at) : '—'}${x.item_created_by_name ? ' by ' + esc(x.item_created_by_name) : ''}${x.signed_at ? ' · signed ' + uk(x.signed_at) : ''}<br>
+        <b>Asked for by:</b> ${esc(x.requested_by)}<br><b>Reason:</b> ${esc(x.reason)}<br>
+        <b>Deleted</b> ${uk(x.deleted_at)} by ${esc(x.deleted_by_name || '')}</p></div>`).join('')}
+  </main>`;
+}
+function downloadDeletionLog(){
+  const cols = ['deleted_at', 'deleted_by_name', 'requested_by', 'reason', 'client', 'site_name', 'item_type', 'title', 'form_id',
+                'item_created_by_name', 'item_created_at', 'signed_by', 'signed_at', 'item_id'];
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = [cols.join(','), ...(state.delLog || []).map(x => cols.map(c => q(x[c])).join(','))].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+  a.download = 'SiteCheck-deletion-log-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 /* ---- records ---- */
 /* A site's screens show that site's records only. Totals across a client's
    sites belong on the dashboard; showing every site's records here made one
@@ -6861,9 +7065,11 @@ function report(which){
    superuser) who can see both. With no site chosen, everything is shown. */
 function siteRecords(){
   const cur = state.site ? state.site.id : null;
-  return cur ? state.records.filter(r => r.projectId === cur) : state.records;
+  const all = cur ? state.records.filter(r => r.projectId === cur) : state.records;
+  return all.filter(r => !recArchived(r));     // archived ones live in the site's Archive
 }
 function viewRecords(){
+  loadArchived();
   const list = siteRecords();
   const where = state.site ? esc(state.site.name) : 'All projects';
   if(!list.length) return crumb('Home',"go('home')",'Records') + `<main>
@@ -6892,7 +7098,7 @@ async function quickPDF(id){
   try { PDF.download(r, f); toast('PDF downloaded'); }
   catch(e){ console.error(e); toast('Could not build the PDF'); }
 }
-function openRecord(id){ state.record = state.records.find(r=>r.id===id); state.view='record'; render(); }
+function openRecord(id){ state.record = state.records.find(r=>r.id===id); if (state.view !== 'archive') state.arcFrom = null; go('record'); }
 
 /* ---- who was inducted ------------------------------------------------------
    A site induction carries its evidence in the answers: the gate's company,
@@ -7014,7 +7220,9 @@ function viewRecord(){
       rows.push(`<div class="q"><label class="qt">${esc(i.text)}</label>${answerHtml(i,a)}</div>`);
     });
   });
-  return crumb('Records',"go('records')", r.ref) + `<main>
+  const fromArc = state.arcFrom === 'archive';
+  return crumb(fromArc ? 'Archive' : 'Records', fromArc ? "go('archive')" : "go('records')", r.ref) + `<main>
+    ${recArchived(r) ? `<div class="banner" style="border-left-color:#6B7178"><b>Archived</b>Kept and still counted in reports; out of the everyday lists.</div>` : ''}
     <div class="banner">
       <b>${esc(r.title)}</b>
       ${esc((r.site && r.site.name) || 'No site recorded')}<br>
@@ -7039,7 +7247,7 @@ function viewRecord(){
     <button class="btn primary" onclick="makePDF()">Download PDF</button>
     ${PAIR[state.record.formId] ? `<button class="btn ghost" onclick="combinedRAMS()">Download combined RAMS</button>` : ''}
     <button class="btn ghost" onclick="sharePDF()">Share / email PDF</button>
-    <button class="btn danger" onclick="deleteRecord()">Delete record</button>
+    ${recordActions(state.record)}
   </div></div>`;
 }
 function answerHtml(i,a){
@@ -7076,12 +7284,6 @@ function answerHtml(i,a){
   return `<p style="margin:8px 0 0">${esc(a.v||'—')}</p>`;
 }
 
-async function deleteRecord(){
-  if(!confirm('Delete this record? It cannot be recovered.')) return;
-  state.records = state.records.filter(r=>r.id!==state.record.id);
-  await DB.putRecords(state.records);
-  go('records'); toast('Record deleted');
-}
 
 /* ---- PDF ------------------------------------------------------------------
    A real PDF file, built on the device by pdf.js. No print dialogue, no

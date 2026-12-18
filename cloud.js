@@ -953,11 +953,44 @@ const CLOUD = (() => {
     if (error) throw error;
   }
 
-  async function deleteDocument(doc){
-    const c = client(); if (!c) throw new Error('offline');
-    await c.storage.from('documents').remove([doc.path]);
-    const { error } = await c.from('documents').delete().eq('id', doc.id);
+  /* --- archive, and permanent delete (WRM only) ----------------------------
+     Clients archive; archived items are kept and still counted, just moved
+     out of the everyday lists. Only a WRM superuser can delete for good, and
+     the database writes the deletion log (who asked, why, who deleted)
+     before anything is removed. */
+  async function listArchived(){
+    const c = client(); if (!c || !navigator.onLine) return null;
+    const { data, error } = await c.from('archive_items')
+      .select('item_type,item_id,project_id,changed_at').eq('archived', true).limit(10000);
+    if (error) return null;
+    return data || [];
+  }
+  async function setArchived(type, id, archived){
+    const c = client(); if (!c || !navigator.onLine) throw new Error('You need a connection to do this');
+    const { error } = await c.rpc('set_archived', { p_type: type, p_id: id, p_archived: !!archived });
+    if (error) throw new Error(/function|schema cache/i.test(error.message || '') ? 'Archiving is not switched on yet: run the archive SQL' : (error.message || 'Could not do that'));
+  }
+  async function wrmDelete(type, id, requestedBy, reason){
+    const c = client(); if (!c || !navigator.onLine) throw new Error('You need a connection to do this');
+    const { data, error } = await c.rpc('wrm_delete_item',
+      { p_type: type, p_id: id, p_requested_by: requestedBy, p_reason: reason });
+    if (error) throw new Error(error.message || 'Could not delete it');
+    if (type === 'document' && data){
+      const r = await c.storage.from('documents').remove([data]);
+      if (r.error) console.warn('Deleted and logged, but the stored file is still there:', data);
+    }
+  }
+  async function deletedSince(since){
+    const c = client(); if (!c || !navigator.onLine) return [];
+    const { data, error } = await c.rpc('deleted_items_since', { p_since: since || null });
+    return error ? [] : (data || []);
+  }
+  async function listDeletionLog(){
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from('deletion_log').select('*')
+      .order('deleted_at', { ascending: false }).limit(5000);
     if (error) throw error;
+    return data || [];
   }
 
   /* --- audit trail --------------------------------------------------------- */
@@ -1003,7 +1036,8 @@ const CLOUD = (() => {
     // so they are handed out rather than copied into the app.
     functionUrl: n => URL + '/functions/v1/' + n,
     publicKey: () => KEY,
-    uploadDocument, listDocuments, documentUrl, deleteDocument, moveDocument,
+    uploadDocument, listDocuments, documentUrl, moveDocument,
+    listArchived, setArchived, wrmDelete, listDeletionLog, deletedSince,
     auditFor, deviceId, online,
     sendToPortal, portalStateFor,
   };

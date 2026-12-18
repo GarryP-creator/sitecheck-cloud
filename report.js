@@ -40,6 +40,7 @@ const REPORT = (() => {
   /* ---- working the numbers out ----------------------------------------- */
   function analyse(opts){
     const { records, projects, forms, client, projectId, weeks = 12 } = opts;
+    const archived = opts.archived || new Set();
 
     // One site, one client, or everything this person can see.
     const inScope = projectId
@@ -165,6 +166,8 @@ const REPORT = (() => {
       totals: {
         sites: inScope.length,
         records: recs.length,
+        archived: recs.filter(r => archived.has('record:' + r.id)).length,
+        archivedIncidents: recs.filter(r => archived.has('record:' + r.id) && ['ac01','ac02','nm01'].includes(r.formId)).length,
         fails: recs.reduce((n,r) => n + (r.fails || 0), 0),
         overdue: sites.filter(s => s.grade.key === 'overdue').length,
         due: sites.filter(s => s.grade.key === 'due').length,
@@ -549,6 +552,8 @@ const REPORT = (() => {
     ${stat(t.inductions, 'People inducted', 'Signed induction records')}
     ${stat(t.talks, 'Toolbox talks', `${d.attendances} attendance${d.attendances === 1 ? '' : 's'} recorded`)}
   </div>
+  ${t.archived ? `<p class="lede" style="margin-top:12px">Every figure includes <b>${t.archived} archived record${t.archived === 1 ? '' : 's'}</b>${
+    t.archivedIncidents ? ` (${t.archivedIncidents} of them accidents or incidents)` : ''}. Archived records are kept and still count; they have only been tidied out of the everyday lists on site.</p>` : ''}
 </section>
 
 <section>
